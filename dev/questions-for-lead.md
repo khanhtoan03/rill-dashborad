@@ -18,11 +18,20 @@ Open decisions surfaced while grilling the Keyword-section implementation (dev/r
    blocked on it (the filter isn't in scope for any of Issues 01-04), engineering
    supplied a placeholder to unblock later work rather than waiting indefinitely:
 
-   - **Eximagent** (`eximagent.ai`): `exim`, `eximagent`, `exim agent`
-   - **EximGPT** (`eximgpt.com`): `exim`, `eximgpt`, `exim gpt`
+   - **Eximagent** (`eximagent.ai`): `eximagent`, `exim agent`
+   - **EximGPT** (`eximgpt.com`): `eximgpt`, `exim gpt`
 
-   **This is a placeholder, not a confirmed answer** — swap for Marketing's real answer
-   once they reply (may include additional variants/misspellings engineering wouldn't
-   know to include). Whoever implements the `branded`/`non-branded` filter should treat
-   these terms as provisional and flag the swap-in as a follow-up, not silently ship them
-   as final.
+   **`exim` alone was deliberately dropped from both lists.** The company name derives
+   from "export-import," a generic industry term (confirmed with the user) — the
+   Marketing-provided keyword-feature spreadsheet from this same session already shows
+   real, high-volume non-branded queries like "export and import" / "export vs import".
+   Matching bare `exim` as a branded indicator would misclassify generic industry
+   searches as branded, silently corrupting the branded/non-branded split. This
+   specific risk should be raised with Marketing when re-asking, not just the original
+   "what's the brand name" question.
+
+   **This is still a placeholder, not a confirmed answer** — swap for Marketing's real
+   answer once they reply (may include additional variants/misspellings engineering
+   wouldn't know to include). Whoever implements the `branded`/`non-branded` filter
+   should treat these terms as provisional and flag the swap-in as a follow-up, not
+   silently ship them as final.
