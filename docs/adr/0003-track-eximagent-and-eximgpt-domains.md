@@ -1,0 +1,3 @@
+# Track both eximagent.ai and eximgpt.com as tracked domains
+
+The handoff doc left domain/site scope open (`dev/rill-dashboard-handoff-v2.md` §10.1, "how many domains/sites"). Confirmed with the project lead: this dashboard tracks **both** `eximagent.ai` and `eximgpt.com`, not a single site. Every model that touches domain-scoped sources (GSC, GA4, Ahrefs) needs a `domain` dimension/partition rather than assuming one site, and data from the two products must never be blended without it — e.g. a per-page dedup keyed on `page_url` alone is wrong once two sites are in play, since paths like `/pricing` can collide across them.

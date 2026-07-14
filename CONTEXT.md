@@ -5,7 +5,7 @@ A daily-use marketing analytics dashboard (Rill Developer) that answers "is orga
 ## Language
 
 **Keyword universe**:
-The full set of keywords a domain ranks for, as estimated by Ahrefs' own crawl — broader than what GSC reports, since GSC only surfaces queries that already produced an impression on the site.
+The full set of keywords a domain ranks for, as estimated by Ahrefs' own crawl — broader than what GSC reports, since GSC only surfaces queries that already produced an impression on the site. This is about which keywords *exist* in the set, not which source governs a keyword's *position* value — GSC is canonical for position (see ADR-0004), Ahrefs still defines the universe's membership.
 _Avoid_: "tracked keywords" (that's Rank Tracker's narrower, manually-configured list — a different thing)
 
 **Keyword value**:

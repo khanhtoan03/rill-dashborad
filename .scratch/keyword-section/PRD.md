@@ -38,7 +38,7 @@ Build the Keyword universe as a Rill fact table (`fct_keyword`) joining Ahrefs' 
 - **Cannibalization window** (ADR-0002): `COUNT(DISTINCT ranking_url) > 1` per query is evaluated across the dashboard's global rolling comparison window, not per calendar day.
 - **Keyword value** (see `CONTEXT.md`): computed as the keyword's own GSC click count (keyword grain, not page grain) multiplied by the ranking page's conversion rate, the latter joined in from `fct_page` (`signups / sessions`). This is distinct from Ahrefs' own "Traffic value ($)," which stays as Ahrefs' independent estimate.
 - **Derived fields on `fct_keyword`**: `position_bucket` (CASE on position → Top 3 / 4-10 / 11-20 / 21-50 / 51-100), `is_striking_distance` (position BETWEEN 11 AND 20), `position_delta`, `keyword_value` — all as specified in `dev/rill-dashboard-handoff-v2.md` §5 and refined above.
-- **Canonical `position` source when Ahrefs and GSC disagree is still open** — tracked in `dev/questions-for-lead.md` #1, not resolved by this PRD. Implementation should proceed with Ahrefs as the working default (documented inline as a TODO) and be prepared to adjust once lead decides.
+- **Canonical `position` source when Ahrefs and GSC disagree**: resolved with the project lead — GSC is canonical for position-based metrics, Ahrefs supplements where GSC has no data (see ADR-0004). This reverses the Ahrefs-as-working-default assumption originally in this PRD; implementation should build `fct_keyword`'s position logic GSC-first.
 - **Ahrefs/GA4 API field-level availability** (e.g. whether `est_traffic`/`traffic_value` are gated behind a plan tier) is being checked by a background research pass; findings land in `dev/research/ahrefs-ga4-metric-availability.md`. Any metric confirmed unavailable gets a one-line `# SKIPPED:` comment in `metrics/keyword.yaml` pointing at that file, per the agreed gap-tracking convention — implementation is not blocked on waiting for that file to land first.
 
 ## Testing Decisions
@@ -57,6 +57,6 @@ Build the Keyword universe as a Rill fact table (`fct_keyword`) joining Ahrefs' 
 
 ## Further Notes
 
-- Open questions blocking full confidence (not this slice's completion) are tracked in `dev/questions-for-lead.md`: (1) how Ahrefs and GSC reconcile for position-based metrics generally, (2) the branded/intent filter inputs.
+- (1) How Ahrefs and GSC reconcile for position-based metrics is now resolved — see ADR-0004. (2) The branded/intent filter inputs are still open, tracked in `dev/questions-for-lead.md`; routed to Marketing per the lead's direction, not yet answered.
 - `dev/research/ahrefs-ga4-metric-availability.md` (background agent, in progress) will list any Ahrefs/GA4 metric that turns out not to be API-accessible; fold its findings into `metrics/keyword.yaml` as `# SKIPPED:` comments once it lands, per the agreed convention — this does not block starting implementation now.
 - Domain vocabulary for this feature (Keyword universe, Keyword value, Striking distance, Good direction, Data date, Cannibalization) is defined in `CONTEXT.md`; use those terms rather than synonyms.
