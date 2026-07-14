@@ -1,8 +1,13 @@
 # Normalizes Ahrefs Site Audit crawl history down to the latest crawl state per page
 # (fct_page joins this in as a point-in-time snapshot, not a time series).
 # TODO: once ingestion/ahrefs/fetch_site_audit.py is producing real Parquet in GCS,
-# add a `prod:` branch reading gs://{ahrefs_gcs_path}/site_audit/year=*/month=*/day=*/*.parquet
-# via the `gcs` connector instead of the local fixture (see ingestion/ahrefs/README.md).
+# add a `prod:` branch reading
+# gs://{ahrefs_gcs_path}/site_audit/domain=*/year=*/month=*/day=*/*.parquet via the
+# `gcs` connector instead of the local fixture (see ingestion/ahrefs/README.md).
+# This project tracks two domains (eximagent.ai, eximgpt.com) — the eventual SELECT
+# and the QUALIFY dedup below both need `domain` added (PARTITION BY domain, page_url),
+# since page_url alone can collide across the two sites (e.g. both may have "/pricing").
+# The current fixture predates the two-domain decision and has no domain column yet.
 # Local fixture is out of scope for this PRD (see PRD "Out of Scope").
 type: model
 materialize: true

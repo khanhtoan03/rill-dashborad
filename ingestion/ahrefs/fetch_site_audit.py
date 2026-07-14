@@ -1,7 +1,8 @@
-"""Pulls Site Audit data from the Ahrefs API and lands it as Parquet in GCS.
+"""Pulls Site Audit data from the Ahrefs API and lands it as Parquet in GCS, once
+per tracked domain (this project tracks eximagent.ai and eximgpt.com).
 
 Run manually (`python fetch_site_audit.py`) or on a schedule (see README.md).
-Requires ahrefs_api_key, ahrefs_target_domain, ahrefs_gcs_path, and
+Requires ahrefs_api_key, ahrefs_target_domains, ahrefs_gcs_path, and
 gcs_service_account_json in the environment (see .env.example at the repo root).
 """
 import io
@@ -48,10 +49,14 @@ def fetch_site_audit_pages(api_key: str, target_domain: str) -> list[dict]:
 
         time.sleep(60 / RATE_LIMIT_PER_MINUTE)
 
+    for row in rows:
+        row["domain"] = target_domain
     return rows
 
 
-def write_parquet_to_gcs(rows: list[dict], gcs_path: str, crawl_date: date) -> str:
+def write_parquet_to_gcs(
+    rows: list[dict], gcs_path: str, target_domain: str, crawl_date: date
+) -> str:
     df = pd.DataFrame(rows)
     buf = io.BytesIO()
     df.to_parquet(buf, index=False)
@@ -59,7 +64,7 @@ def write_parquet_to_gcs(rows: list[dict], gcs_path: str, crawl_date: date) -> s
 
     bucket_name, _, prefix = gcs_path.replace("gs://", "").partition("/")
     blob_path = (
-        f"{prefix}/site_audit/"
+        f"{prefix}/site_audit/domain={target_domain}/"
         f"year={crawl_date:%Y}/month={crawl_date:%m}/day={crawl_date:%d}/data.parquet"
     )
 
@@ -71,17 +76,17 @@ def write_parquet_to_gcs(rows: list[dict], gcs_path: str, crawl_date: date) -> s
 
 def main() -> None:
     api_key = os.environ["ahrefs_api_key"]
-    target_domain = os.environ["ahrefs_target_domain"]
+    target_domains = [d.strip() for d in os.environ["ahrefs_target_domains"].split(",") if d.strip()]
     gcs_path = os.environ["ahrefs_gcs_path"]
-
-    rows = fetch_site_audit_pages(api_key, target_domain)
-    if not rows:
-        print("No Site Audit rows returned; nothing written.", file=sys.stderr)
-        sys.exit(1)
-
     crawl_date = datetime.now(timezone.utc).date()
-    written_to = write_parquet_to_gcs(rows, gcs_path, crawl_date)
-    print(f"Wrote {len(rows)} rows to {written_to}")
+
+    for target_domain in target_domains:
+        rows = fetch_site_audit_pages(api_key, target_domain)
+        if not rows:
+            print(f"No Site Audit rows returned for {target_domain}; skipping.", file=sys.stderr)
+            continue
+        written_to = write_parquet_to_gcs(rows, gcs_path, target_domain, crawl_date)
+        print(f"Wrote {len(rows)} rows for {target_domain} to {written_to}")
 
 
 if __name__ == "__main__":
