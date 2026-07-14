@@ -1,0 +1,3 @@
+# Cannibalization measured over the dashboard's comparison window, not per-day
+
+The handoff spec defines Cannibalization as queries with `COUNT(DISTINCT ranking_url) > 1` but doesn't say over what time span. A single day's multiple ranking URLs for one query is usually just normal country/device variation, not a real problem. We decided to measure distinct ranking URLs **across the dashboard's global comparison window** (e.g. the same rolling 28 days used for every other delta on the dashboard) instead of per-day, since the real signal worth surfacing is a query's ranking URL *changing* over time (self-competition), not momentary multi-URL overlap.

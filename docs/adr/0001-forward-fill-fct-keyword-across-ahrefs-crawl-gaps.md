@@ -1,0 +1,3 @@
+# Forward-fill `fct_keyword` across Ahrefs crawl gaps
+
+`fct_keyword`'s grain is keyword × ranking URL × date, and the ingestion cron runs daily, but Ahrefs itself only re-crawls a domain's keyword universe periodically (not literally every day) — so on days without a new Ahrefs crawl, there's no new position value. We decided to **forward-fill**: write a row every day using the latest known Ahrefs value, rather than leaving days sparse. This keeps `LAG(position)`-based fields (`position_delta`) well-defined for every calendar date, at the cost that a run of identical `position_delta = 0` days is normal and doesn't mean "nothing happened" — it means Ahrefs hasn't re-crawled yet.

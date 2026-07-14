@@ -1,0 +1,7 @@
+compiler: rillv1
+
+display_name: Organic Signal — MKT Growth Dashboard
+
+# Pinned Rill version this project is validated against: v0.87.8
+# (installed via WSL/Ubuntu — see CLAUDE.md "Running Rill" for how to invoke it from Windows)
+olap_connector: duckdb
