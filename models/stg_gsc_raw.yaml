@@ -1,0 +1,21 @@
+# Single ingestion point for the GSC BigQuery bulk export (query x page_url x country x date
+# grain). stg_gsc_pages and stg_gsc_queries both derive from this rather than each reading
+# the raw export independently, so the source is pulled once, not twice, per refresh (matters
+# once this points at the live BigQuery export, which is billed per query).
+# TODO: swap `read_csv(...)` for the live `bigquery` connector once the GSC BigQuery
+# export is set up (dev/rill-dashboard-handoff-v2.md §11); local fixture is out of
+# scope for this PRD (see PRD "Out of Scope").
+type: model
+materialize: true
+
+connector: duckdb
+sql: |
+  SELECT
+    date::DATE AS date,
+    query,
+    page_url,
+    country,
+    clicks,
+    impressions,
+    position
+  FROM read_csv('data/fixtures/raw_gsc_search_console.csv', header=true, auto_detect=true)

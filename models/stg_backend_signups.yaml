@@ -1,0 +1,17 @@
+# Normalizes the product-backend signups table (direct Postgres/BQ connection, not
+# MKT-typed) at signup-event grain: one row per signup, with the URL that first
+# touched the visitor and the resulting MRR.
+# TODO: swap `read_csv(...)` for the live backend connector once it's confirmed
+# (Postgres vs BigQuery is still open, dev/rill-dashboard-handoff-v2.md §10.2);
+# local fixture is out of scope for this PRD (see PRD "Out of Scope").
+type: model
+materialize: true
+
+connector: duckdb
+sql: |
+  SELECT
+    signup_id,
+    signup_date::DATE AS date,
+    first_touch_url,
+    mrr_cents
+  FROM read_csv('data/fixtures/raw_backend_signups.csv', header=true, auto_detect=true)

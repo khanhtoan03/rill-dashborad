@@ -1,0 +1,20 @@
+# Normalizes GA4's BigQuery export at session grain (date x landing_page x device_category),
+# kept at session grain rather than pre-aggregated so fct_page can compute SUM(sessions)
+# and an LCP p75 percentile across sessions.
+# TODO: swap `read_csv(...)` for the live `bigquery` connector once the GA4 BigQuery
+# export is confirmed live (dev/rill-dashboard-handoff-v2.md §11); local fixture is out
+# of scope for this PRD (see PRD "Out of Scope").
+type: model
+materialize: true
+
+connector: duckdb
+sql: |
+  SELECT
+    date::DATE AS date,
+    landing_page,
+    device_category,
+    session_id,
+    1 AS sessions,
+    engaged::INT AS engaged_sessions,
+    NULLIF(lcp_ms, '')::DOUBLE AS lcp_ms
+  FROM read_csv('data/fixtures/raw_ga4_events.csv', header=true, auto_detect=true, all_varchar=true)

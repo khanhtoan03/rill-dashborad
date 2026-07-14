@@ -1,0 +1,6 @@
+# Rill local dev state (DuckDB files, reconciliation metadata)
+tmp/
+
+# Secrets
+.env
+.env.local

@@ -1,0 +1,16 @@
+# Normalizes stg_gsc_raw to page grain (date x page_url x country),
+# aggregating away the query dimension that stg_gsc_queries keeps.
+type: model
+materialize: true
+
+connector: duckdb
+sql: |
+  SELECT
+    date,
+    page_url,
+    country,
+    SUM(clicks) AS clicks,
+    SUM(impressions) AS impressions,
+    AVG(position) AS position
+  FROM {{ ref "stg_gsc_raw" }}
+  GROUP BY 1, 2, 3

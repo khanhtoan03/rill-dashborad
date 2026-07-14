@@ -1,0 +1,17 @@
+# Query-grain staging over stg_gsc_raw, keeping the `query` dimension instead of
+# aggregating it away. Shared foundation for the Keyword-value (Issue 03) and
+# Cannibalization (Issue 04) work, not used by fct_page.
+type: model
+materialize: true
+
+connector: duckdb
+sql: |
+  SELECT
+    date,
+    query,
+    page_url,
+    country,
+    clicks,
+    impressions,
+    position
+  FROM {{ ref "stg_gsc_raw" }}

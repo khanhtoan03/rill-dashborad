@@ -1,0 +1,11 @@
+page_url,crawl_date,crawl_status,crawl_depth,incoming_internal_links,is_indexed,issue_count
+/blog/seo-guide,2026-06-20,2xx,3,16,true,0
+/blog/seo-guide,2026-06-30,2xx,3,19,true,1
+/blog/keyword-research,2026-06-20,2xx,4,10,true,1
+/blog/keyword-research,2026-06-30,2xx,4,6,true,0
+/pricing,2026-06-20,2xx,2,9,true,0
+/pricing,2026-06-30,2xx,4,12,true,2
+/features/dashboard,2026-06-20,2xx,1,17,true,0
+/features/dashboard,2026-06-30,4xx,3,3,false,3
+/blog/old-post,2026-06-20,4xx,3,0,false,5
+/blog/old-post,2026-06-30,4xx,2,0,false,5

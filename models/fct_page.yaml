@@ -1,0 +1,62 @@
+# The core join: one row per URL per day, per dev/rill-dashboard-handoff-v2.md §5.
+# Adapted from BigQuery SQL to DuckDB dialect (SAFE_DIVIDE -> NULLIF division,
+# APPROX_QUANTILES(...)[OFFSET(75)] -> approx_quantile(..., 0.75)); logic unchanged.
+type: model
+materialize: true
+
+connector: duckdb
+sql: |
+  WITH gsc AS (
+    SELECT
+      date, page_url, country,
+      SUM(clicks) AS clicks,
+      SUM(impressions) AS impressions,
+      SUM(clicks) / NULLIF(SUM(impressions), 0) AS ctr,
+      AVG(position) AS avg_position
+    FROM {{ ref "stg_gsc_pages" }}
+    GROUP BY 1, 2, 3
+  ),
+  ga4 AS (
+    SELECT
+      date, landing_page AS page_url,
+      SUM(sessions) AS sessions,
+      SUM(engaged_sessions) AS engaged_sessions,
+      approx_quantile(lcp_ms, 0.75) AS lcp_p75,
+      device_category AS device
+    FROM {{ ref "stg_ga4_landing" }}
+    GROUP BY 1, 2, 6
+  ),
+  backend AS (
+    SELECT
+      date, first_touch_url AS page_url,
+      COUNT(*) AS signups,
+      SUM(mrr_cents) / 100 AS mrr
+    FROM {{ ref "stg_backend_signups" }}
+    GROUP BY 1, 2
+  ),
+  audit AS (  -- latest crawl state per page
+    SELECT
+      page_url, crawl_status, crawl_depth, incoming_internal_links,
+      is_indexed, issue_count
+    FROM {{ ref "stg_ahrefs_audit" }}
+  )
+  SELECT
+    COALESCE(gsc.date, ga4.date, backend.date) AS date,
+    COALESCE(gsc.page_url, ga4.page_url, backend.page_url) AS page_url,
+    gsc.country, gsc.clicks, gsc.impressions, gsc.ctr, gsc.avg_position,
+    ga4.sessions, ga4.engaged_sessions, ga4.lcp_p75, ga4.device,
+    backend.signups, backend.mrr,
+    audit.crawl_status, audit.crawl_depth, audit.incoming_internal_links,
+    audit.is_indexed, audit.issue_count
+  FROM gsc
+  FULL JOIN ga4 USING (date, page_url)
+  FULL JOIN backend USING (date, page_url)
+  LEFT JOIN audit USING (page_url)
+
+tests:
+  - name: no_null_grain_keys
+    assert: date IS NOT NULL AND page_url IS NOT NULL
+  - name: ctr_within_unit_range
+    assert: ctr IS NULL OR (ctr >= 0 AND ctr <= 1)
+  - name: has_rows
+    sql: SELECT 'fail' WHERE (SELECT COUNT(*) FROM fct_page) = 0
