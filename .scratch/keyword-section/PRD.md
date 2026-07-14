@@ -57,6 +57,6 @@ Build the Keyword universe as a Rill fact table (`fct_keyword`) joining Ahrefs' 
 
 ## Further Notes
 
-- (1) How Ahrefs and GSC reconcile for position-based metrics is now resolved — see ADR-0004. (2) The branded/intent filter inputs are still open, tracked in `dev/questions-for-lead.md`; routed to Marketing per the lead's direction, not yet answered.
+- (1) How Ahrefs and GSC reconcile for position-based metrics is now resolved — see ADR-0004. (2) The branded/intent filter inputs have an engineering-supplied placeholder (not yet confirmed by Marketing) — see `dev/questions-for-lead.md` #2. `intent` is still fully open (Ahrefs API field availability unconfirmed).
 - `dev/research/ahrefs-ga4-metric-availability.md` (background agent, in progress) will list any Ahrefs/GA4 metric that turns out not to be API-accessible; fold its findings into `metrics/keyword.yaml` as `# SKIPPED:` comments once it lands, per the agreed convention — this does not block starting implementation now.
 - Domain vocabulary for this feature (Keyword universe, Keyword value, Striking distance, Good direction, Data date, Cannibalization) is defined in `CONTEXT.md`; use those terms rather than synonyms.
