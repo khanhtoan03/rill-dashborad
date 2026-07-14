@@ -1,6 +1,14 @@
 # The core join: one row per URL per day, per dev/rill-dashboard-handoff-v2.md §5.
 # Adapted from BigQuery SQL to DuckDB dialect (SAFE_DIVIDE -> NULLIF division,
 # APPROX_QUANTILES(...)[OFFSET(75)] -> approx_quantile(..., 0.75)); logic unchanged.
+#
+# `domain` is exposed from the gsc CTE only (ADR-0003: this project tracks eximagent.ai
+# and eximgpt.com). ga4/backend fixtures predate the two-domain decision and have no
+# domain column yet, so the FULL JOINs below still key on (date, page_url) alone --
+# page_url collisions across the two domains (e.g. both having "/pricing") aren't yet
+# guarded against on the ga4/backend side. TODO: add `domain` to stg_ga4_landing and
+# stg_backend_signups (fixture + model) and fold it into the join keys once those
+# sources are revisited, same fix already applied to the GSC side.
 type: model
 materialize: true
 
@@ -8,13 +16,13 @@ connector: duckdb
 sql: |
   WITH gsc AS (
     SELECT
-      date, page_url, country,
+      date, domain, page_url, country,
       SUM(clicks) AS clicks,
       SUM(impressions) AS impressions,
       SUM(clicks) / NULLIF(SUM(impressions), 0) AS ctr,
       AVG(position) AS avg_position
     FROM {{ ref "stg_gsc_pages" }}
-    GROUP BY 1, 2, 3
+    GROUP BY 1, 2, 3, 4
   ),
   ga4 AS (
     SELECT
@@ -43,6 +51,7 @@ sql: |
   SELECT
     COALESCE(gsc.date, ga4.date, backend.date) AS date,
     COALESCE(gsc.page_url, ga4.page_url, backend.page_url) AS page_url,
+    gsc.domain,
     gsc.country, gsc.clicks, gsc.impressions, gsc.ctr, gsc.avg_position,
     ga4.sessions, ga4.engaged_sessions, ga4.lcp_p75, ga4.device,
     backend.signups, backend.mrr,
@@ -58,5 +67,7 @@ tests:
     assert: date IS NOT NULL AND page_url IS NOT NULL
   - name: ctr_within_unit_range
     assert: ctr IS NULL OR (ctr >= 0 AND ctr <= 1)
+  - name: avg_position_within_rank_range
+    assert: avg_position IS NULL OR (avg_position >= 1 AND avg_position <= 100)
   - name: has_rows
     sql: SELECT 'fail' WHERE (SELECT COUNT(*) FROM fct_page) = 0

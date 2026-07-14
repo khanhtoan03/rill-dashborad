@@ -2,20 +2,36 @@
 # grain). stg_gsc_pages and stg_gsc_queries both derive from this rather than each reading
 # the raw export independently, so the source is pulled once, not twice, per refresh (matters
 # once this points at the live BigQuery export, which is billed per query).
+#
+# This model owns ALL raw-to-clean normalization for GSC, verified against Google's real
+# searchdata_url_impression export schema (support.google.com/webmasters/answer/12917991,
+# checked 2026-07-14):
+#   - `data_date` -> `date`
+#   - `site_url` (e.g. "sc-domain:eximagent.ai") -> `domain`, stripping the sc-domain: prefix
+#     that Domain-type properties use (ADR-0003: this project tracks 2 domains)
+#   - `url` -> `page_url`
+#   - `sum_position` is a SUM across impressions, zero-based (rank 1 = 0) -- NOT a per-row
+#     average. Converting to a 1-based average position here so downstream models
+#     (stg_gsc_pages, stg_gsc_queries, fct_page/fct_keyword) can keep doing plain AVG()
+#     over an already-correct per-row `position` value without knowing this.
+#
 # TODO: swap `read_csv(...)` for the live `bigquery` connector once the GSC BigQuery
 # export is set up (dev/rill-dashboard-handoff-v2.md §11); local fixture is out of
-# scope for this PRD (see PRD "Out of Scope").
+# scope for this PRD (see PRD "Out of Scope"). Note the live export is actually 2 tables
+# per domain (searchconsole_eximagent / searchconsole_eximgpt datasets) -- the prod branch
+# will need a UNION ALL across both, not a single FROM.
 type: model
 materialize: true
 
 connector: duckdb
 sql: |
   SELECT
-    date::DATE AS date,
+    data_date::DATE AS date,
+    REPLACE(site_url, 'sc-domain:', '') AS domain,
     query,
-    page_url,
+    url AS page_url,
     country,
     clicks,
     impressions,
-    position
+    sum_position / NULLIF(impressions, 0) + 1 AS position
   FROM read_csv('data/fixtures/raw_gsc_search_console.csv', header=true, auto_detect=true)
