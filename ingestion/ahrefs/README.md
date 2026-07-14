@@ -17,12 +17,15 @@ produces — it never calls the Ahrefs API itself.
 2. **API key**: a workspace owner/admin generates one at
    https://app.ahrefs.com/account/api-keys.
 3. **GCS bucket**: create one (or reuse an existing GCP project's) for Ahrefs landing data.
-4. Fill in `.env` at the repo root: `ahrefs_api_key`, `ahrefs_target_domains`,
+4. **Project IDs**: this project's Ahrefs account already has Projects set up per
+   domain/subdomain (Eximagent, App.eximgpt, Eximgpt, Blog.eximagent, Hscode.eximagent).
+   Site Audit's API is scoped by project, not domain name, so grab the numeric
+   `project_id` for the two broad wildcard projects — **Eximagent** (`*.eximagent.ai/*`)
+   and **Eximgpt** (`*.eximgpt.com/*`) — from each project's URL in the Ahrefs UI
+   (`https://app.ahrefs.com/site-audit/<project_id>`). The narrower per-subdomain
+   projects aren't needed; the wildcard projects already cover them.
+5. Fill in `.env` at the repo root: `ahrefs_api_key`, `ahrefs_project_ids`,
    `ahrefs_gcs_path`, `gcs_service_account_json` (see `.env.example`).
-
-This project tracks two domains — `eximagent.ai` and `eximgpt.com` (confirmed
-2026-07-14, see `dev/questions-for-lead.md`) — so the script pulls Site Audit data for
-each one separately and tags every row with its `domain`.
 
 ## What's implemented vs. what's a TODO
 
@@ -30,11 +33,17 @@ The script handles the parts that are the same for any Ahrefs endpoint: config f
 Bearer auth, rate-limit backoff (Ahrefs' documented limit is 60 req/min, HTTP 429 on
 overage), Parquet writing, and date-partitioned GCS upload.
 
-**The exact request** (base URL, endpoint path, query params) is left as a `TODO` in
-`fetch_site_audit.py` — Ahrefs' technical API reference sits behind a JS-rendered explorer
-that wasn't fully extractable while scaffolding this, so the placeholder should not be
-trusted as correct. Confirm against the live reference before running this for real:
-https://docs.ahrefs.com/docs/api/reference/introduction (Site Audit section).
+**Confirmed** against Ahrefs' live API reference (2026-07-14): base URL
+(`https://api.ahrefs.com/v3`), the endpoint (`/site-audit/page-explorer`), that it's
+scoped by `project_id` (not domain), and that pagination is offset/limit-based —
+see https://docs.ahrefs.com/en/api/reference/site-audit/get-page-explorer.
+
+**Still a TODO**: the exact response shape wasn't fully confirmed from the docs excerpt
+available while building this — specifically the top-level key wrapping the row list,
+and where `issue_count` actually comes from (page-explorer's issue data looked to be
+per-category arrays like `hreflang_issues`, not one count — may need a separate call to
+`/site-audit/issues` per page). See the TODOs directly in `fetch_site_audit.py` and
+run it against a real project once credentials exist, before trusting its output.
 
 This first script covers **Site Audit** only (what `models/stg_ahrefs_audit.yaml`
 consumes). Organic Keywords (for Issue 02's `fct_keyword`), Backlinks, Rank Tracker, and
