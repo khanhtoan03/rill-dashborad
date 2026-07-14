@@ -32,13 +32,30 @@ landing-zone bucket for Ahrefs data, and an external Ahrefs API-on-cron ingestio
       start` confirm both `bigquery` and `gcs` connectors authenticate successfully
 - [x] GSC bulk export set up for both domains without a dataset-name collision — Rill's
       Data Explorer shows both `searchconsole_eximagent` and `searchconsole_eximgpt`
-      datasets under the `bigquery` connector
+      datasets under the `bigquery` connector; both confirmed "Active" in Search Console
+      Settings (Singapore/asia-southeast1 location)
+- [x] GSC fixture/staging models corrected against the real
+      `searchdata_url_impression` export schema (verified via
+      support.google.com/webmasters/answer/12917991, not guessed) — two real logic bugs
+      fixed, not just column renames: `position` is actually `sum_position`, a per-day
+      SUM across impressions and zero-based (rank 1 = 0), not a per-row average; and
+      `site_url` comes back as `sc-domain:eximagent.ai`, not a bare domain. See commit
+      cdc2d8f. `domain` now flows through `stg_gsc_raw` -> `stg_gsc_pages` /
+      `stg_gsc_queries` -> `fct_page`.
 
 ## Acceptance criteria (remaining)
 
 - [ ] GSC bulk export tables confirmed **non-empty** (`searchdata_site_impression` /
-      `searchdata_url_impression` inside each dataset) — datasets existing doesn't by
-      itself confirm rows have landed; export can take up to 48h after setup
+      `searchdata_url_impression` inside each dataset) — checked via `rill query
+      --connector bigquery` against `INFORMATION_SCHEMA.TABLES`; both datasets were
+      still empty as of this check (export can take up to 48h after setup), re-check
+      later and diff the real schema against `stg_gsc_raw.yaml`'s assumptions once rows
+      exist, in case the docs-derived schema above still has gaps
+- [ ] `stg_ga4_landing.yaml` and `stg_backend_signups.yaml` don't carry a `domain` column
+      yet (predate the two-domain decision, same gap already flagged for
+      `stg_ahrefs_audit.yaml`) — `fct_page`'s FULL JOINs still key on `(date, page_url)`
+      alone for those two sources, so a page_url collision across the two domains on the
+      ga4/backend side isn't guarded against yet
 - [ ] GA4 → BigQuery link confirmed live for both domains
 - [ ] Ahrefs project "Eximgpt" (`*.eximgpt.com/*`) has a completed crawl (was listed
       under "Without crawls" as of this setup session)
