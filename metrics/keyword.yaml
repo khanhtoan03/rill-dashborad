@@ -1,0 +1,64 @@
+# Section 4 (Keyword) per dev/rill-dashboard-handoff-v2.md §6. `position` is GSC-canonical
+# where GSC has data for a keyword, Ahrefs-supplemented otherwise (ADR-0004); Ahrefs alone
+# defines which keywords exist at all (CONTEXT.md "Keyword universe"), so keyword_count
+# reflects Ahrefs' universe regardless of which source supplied a given row's position.
+#
+# Ahrefs-proprietary metrics (Estimated organic traffic, Traffic value ($)) and the
+# keyword_value/Cannibalization measures are out of scope for this slice -- see Issues 03
+# and 04.
+type: metrics_view
+display_name: Keyword
+description: Organic keyword universe and position tracking, blended from Ahrefs (universe, crawl-based position) and GSC (canonical position where available).
+
+model: fct_keyword
+timeseries: date
+
+dimensions:
+  - name: keyword
+    column: keyword
+  - name: page_url
+    display_name: Ranking Page
+    column: page_url
+    uri: true
+  - name: country
+    column: country
+  - name: domain
+    column: domain
+  - name: position_bucket
+    display_name: Position Bucket
+    column: position_bucket
+
+measures:
+  - name: keyword_count
+    display_name: Organic Keywords
+    description: Total distinct keywords in the Ahrefs-defined keyword universe
+    expression: COUNT(DISTINCT keyword)
+    format_preset: humanize
+
+  - name: top3_count
+    display_name: Keywords in Top 3
+    expression: COUNT(DISTINCT keyword) FILTER (WHERE position <= 3)
+    format_preset: humanize
+
+  - name: top10_count
+    display_name: Keywords in Top 10
+    expression: COUNT(DISTINCT keyword) FILTER (WHERE position <= 10)
+    format_preset: humanize
+
+  - name: striking_distance_count
+    display_name: Striking-Distance Keywords
+    description: Keywords ranking position 11-20 (CONTEXT.md "Striking distance")
+    expression: COUNT(DISTINCT keyword) FILTER (WHERE is_striking_distance)
+    format_preset: humanize
+
+  - name: improved_count
+    display_name: Improved Keywords
+    description: Keywords whose position got better (lower) over the comparison window
+    expression: COUNT(DISTINCT keyword) FILTER (WHERE position_delta < 0)
+    format_preset: humanize
+
+  - name: declined_count
+    display_name: Declined Keywords
+    description: Keywords whose position got worse (higher) over the comparison window
+    expression: COUNT(DISTINCT keyword) FILTER (WHERE position_delta > 0)
+    format_preset: humanize

@@ -1,0 +1,35 @@
+# Normalizes the Ahrefs Organic Keywords pull (site-explorer/organic-keywords endpoint)
+# to the project's canonical column names. This is the Keyword universe source (see
+# CONTEXT.md "Keyword universe") -- Ahrefs defines which keywords exist; GSC only
+# supplements the position value for the subset it has impressions on (ADR-0004),
+# joined in later by fct_keyword, not here.
+#
+# Field mapping verified against
+# https://docs.ahrefs.com/en/api/reference/site-explorer/get-organic-keywords
+# (checked 2026-07-14): `best_position_url` -> `page_url`, `best_position` -> `position`,
+# `keyword_country` -> `country`. The endpoint's confirmed traffic-related fields are
+# `sum_traffic` (organic visits) and `cpc` (USD cents) -- no standalone dollar-denominated
+# "traffic value" field was confirmed in the available docs excerpt. Deferring
+# est_traffic/traffic_value to Issue 03 rather than guessing at an unconfirmed shape here
+# (see CLAUDE.md "verify real schema before building fixtures").
+#
+# The endpoint is queried per `target` (domain) and `date`, so a real ingestion script
+# tags each row with `domain` from its per-target request loop -- same pattern as
+# ingestion/ahrefs/fetch_site_audit.py -- not a field the endpoint itself returns.
+#
+# TODO: swap read_csv(...) for the live GCS Parquet path once an
+# ingestion/ahrefs/fetch_organic_keywords.py script exists (tracked under Issue 05);
+# local fixture is out of scope for this PRD (see PRD "Out of Scope").
+type: model
+materialize: true
+
+connector: duckdb
+sql: |
+  SELECT
+    domain,
+    keyword,
+    best_position_url AS page_url,
+    keyword_country AS country,
+    best_position AS position,
+    crawl_date::DATE AS crawl_date
+  FROM read_csv('data/fixtures/raw_ahrefs_keywords.csv', header=true, auto_detect=true)

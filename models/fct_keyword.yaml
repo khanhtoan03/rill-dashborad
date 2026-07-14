@@ -1,0 +1,128 @@
+# Grain: keyword x ranking URL x date (plus `country`, since Ahrefs' keyword universe
+# and GSC's query data are both country-scoped -- same pattern as fct_page carrying
+# `country` alongside its stated "url x date" grain).
+#
+# Ahrefs' organic-keywords crawl (stg_ahrefs_keywords) defines universe membership --
+# which keyword/URL/country combinations exist at all (CONTEXT.md "Keyword universe").
+# Ahrefs doesn't re-crawl daily, so a calendar spine is generated per keyword from its
+# first crawl date through today, forward-filling the latest known Ahrefs position on
+# days without a new crawl (ADR-0001) -- this keeps `position_delta` well-defined for
+# every calendar date; a run of identical `position_delta = 0` days is normal, it means
+# Ahrefs hasn't re-crawled yet, not that nothing happened.
+#
+# GSC is canonical for the actual `position` value where it has data for that exact
+# keyword x page_url x country x date; Ahrefs' forward-filled value only supplements
+# where GSC has no impressions to report (ADR-0004) -- GSC only surfaces queries that
+# already produced an impression, so it can't cover Ahrefs' full crawl-based universe.
+type: model
+materialize: true
+
+connector: duckdb
+sql: |
+  WITH kw_bounds AS (
+    SELECT domain, keyword, page_url, country, MIN(crawl_date) AS first_crawl
+    FROM {{ ref "stg_ahrefs_keywords" }}
+    GROUP BY 1, 2, 3, 4
+  ),
+  calendar AS (
+    SELECT
+      b.domain, b.keyword, b.page_url, b.country,
+      UNNEST(generate_series(b.first_crawl, CURRENT_DATE, INTERVAL 1 DAY))::DATE AS date
+    FROM kw_bounds b
+  ),
+  calendar_ahrefs AS (
+    SELECT
+      c.domain, c.keyword, c.page_url, c.country, c.date,
+      a.position AS ahrefs_position_on_day
+    FROM calendar c
+    LEFT JOIN {{ ref "stg_ahrefs_keywords" }} a
+      ON a.domain = c.domain AND a.keyword = c.keyword AND a.page_url = c.page_url
+      AND a.country = c.country AND a.crawl_date = c.date
+  ),
+  ahrefs_ff AS (
+    SELECT
+      domain, keyword, page_url, country, date,
+      LAST_VALUE(ahrefs_position_on_day IGNORE NULLS) OVER (
+        PARTITION BY domain, keyword, page_url, country
+        ORDER BY date
+        ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+      ) AS ahrefs_position
+    FROM calendar_ahrefs
+  ),
+  gsc_kw AS (
+    SELECT date, domain, query AS keyword, page_url, country, position AS gsc_position
+    FROM {{ ref "stg_gsc_queries" }}
+  ),
+  positioned AS (
+    SELECT
+      f.domain, f.keyword, f.page_url, f.country, f.date,
+      COALESCE(g.gsc_position, f.ahrefs_position) AS position
+    FROM ahrefs_ff f
+    LEFT JOIN gsc_kw g
+      ON g.domain = f.domain AND g.keyword = f.keyword AND g.page_url = f.page_url
+      AND g.country = f.country AND g.date = f.date
+  )
+  SELECT
+    domain,
+    keyword,
+    page_url,
+    country,
+    date,
+    position,
+    CASE
+      WHEN position <= 3 THEN 'Top 3'
+      WHEN position <= 10 THEN '4-10'
+      WHEN position <= 20 THEN '11-20'
+      WHEN position <= 50 THEN '21-50'
+      WHEN position <= 100 THEN '51-100'
+      ELSE NULL
+    END AS position_bucket,
+    position BETWEEN 11 AND 20 AS is_striking_distance,
+    position - LAG(position) OVER (
+      PARTITION BY domain, keyword, page_url, country ORDER BY date
+    ) AS position_delta
+  FROM positioned
+
+tests:
+  - name: no_null_grain_keys
+    assert: date IS NOT NULL AND keyword IS NOT NULL AND page_url IS NOT NULL
+  - name: striking_distance_flag_matches_bucket
+    assert: is_striking_distance = (position_bucket = '11-20')
+  - name: position_bucket_top3
+    sql: SELECT 'fail' WHERE NOT EXISTS (SELECT 1 FROM fct_keyword WHERE keyword = 'kw-top3-edge' AND position = 3 AND position_bucket = 'Top 3' AND NOT is_striking_distance)
+  - name: position_bucket_4_10
+    sql: |
+      SELECT 'fail' WHERE
+        NOT EXISTS (SELECT 1 FROM fct_keyword WHERE keyword = 'kw-4-10-start' AND position = 4 AND position_bucket = '4-10')
+        OR NOT EXISTS (SELECT 1 FROM fct_keyword WHERE keyword = 'kw-4-10-end' AND position = 10 AND position_bucket = '4-10')
+  - name: position_bucket_11_20_is_striking_distance
+    sql: |
+      SELECT 'fail' WHERE
+        NOT EXISTS (SELECT 1 FROM fct_keyword WHERE keyword = 'kw-11-20-start' AND position = 11 AND position_bucket = '11-20' AND is_striking_distance)
+        OR NOT EXISTS (SELECT 1 FROM fct_keyword WHERE keyword = 'kw-11-20-end' AND position = 20 AND position_bucket = '11-20' AND is_striking_distance)
+  - name: position_bucket_21_50
+    sql: |
+      SELECT 'fail' WHERE
+        NOT EXISTS (SELECT 1 FROM fct_keyword WHERE keyword = 'kw-21-50-start' AND position = 21 AND position_bucket = '21-50')
+        OR NOT EXISTS (SELECT 1 FROM fct_keyword WHERE keyword = 'kw-21-50-end' AND position = 50 AND position_bucket = '21-50')
+  - name: position_bucket_51_100
+    sql: |
+      SELECT 'fail' WHERE
+        NOT EXISTS (SELECT 1 FROM fct_keyword WHERE keyword = 'kw-51-100-start' AND position = 51 AND position_bucket = '51-100')
+        OR NOT EXISTS (SELECT 1 FROM fct_keyword WHERE keyword = 'kw-51-100-end' AND position = 100 AND position_bucket = '51-100')
+  - name: position_bucket_beyond_100_is_unbucketed
+    sql: SELECT 'fail' WHERE NOT EXISTS (SELECT 1 FROM fct_keyword WHERE keyword = 'kw-beyond-100' AND position = 150 AND position_bucket IS NULL)
+  - name: forward_fill_holds_last_known_value_on_gap_day
+    sql: SELECT 'fail' WHERE NOT EXISTS (SELECT 1 FROM fct_keyword WHERE keyword = 'kw-ff-improved' AND domain = 'eximagent.ai' AND date = DATE '2026-06-25' AND position = 15 AND position_delta = 0)
+  - name: forward_fill_position_delta_on_recrawl_improved
+    sql: SELECT 'fail' WHERE NOT EXISTS (SELECT 1 FROM fct_keyword WHERE keyword = 'kw-ff-improved' AND domain = 'eximagent.ai' AND date = DATE '2026-07-01' AND position = 8 AND position_delta = -7)
+  - name: forward_fill_position_delta_on_recrawl_declined
+    sql: SELECT 'fail' WHERE NOT EXISTS (SELECT 1 FROM fct_keyword WHERE keyword = 'kw-ff-declined' AND domain = 'eximagent.ai' AND date = DATE '2026-07-01' AND position = 15 AND position_delta = 7)
+  - name: forward_fill_flat_keyword_has_zero_delta
+    sql: SELECT 'fail' WHERE NOT EXISTS (SELECT 1 FROM fct_keyword WHERE keyword = 'kw-ff-flat' AND domain = 'eximagent.ai' AND date = DATE '2026-07-01' AND position = 25 AND position_delta = 0)
+  - name: gsc_canonical_overrides_ahrefs_when_available
+    sql: SELECT 'fail' WHERE NOT EXISTS (SELECT 1 FROM fct_keyword WHERE keyword = 'pricing' AND domain = 'eximagent.ai' AND country = 'USA' AND date = DATE '2026-06-25' AND ABS(position - (24383.0/683 + 1)) < 0.0001)
+  - name: ahrefs_supplements_when_gsc_has_no_data
+    sql: SELECT 'fail' WHERE NOT EXISTS (SELECT 1 FROM fct_keyword WHERE keyword = 'pricing' AND domain = 'eximagent.ai' AND country = 'USA' AND date = DATE '2026-06-21' AND position = 5)
+  - name: has_rows
+    sql: SELECT 'fail' WHERE (SELECT COUNT(*) FROM fct_keyword) = 0
