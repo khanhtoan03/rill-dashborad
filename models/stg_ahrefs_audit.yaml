@@ -1,8 +1,9 @@
 # Normalizes Ahrefs Site Audit crawl history down to the latest crawl state per page
 # (fct_page joins this in as a point-in-time snapshot, not a time series).
-# TODO: swap `read_csv(...)` for the live Ahrefs API-on-cron ingestion once the
-# ingestion path is picked (dev/rill-dashboard-handoff-v2.md §10.3); local fixture is
-# out of scope for this PRD (see PRD "Out of Scope").
+# TODO: once ingestion/ahrefs/fetch_site_audit.py is producing real Parquet in GCS,
+# add a `prod:` branch reading gs://{ahrefs_gcs_path}/site_audit/year=*/month=*/day=*/*.parquet
+# via the `gcs` connector instead of the local fixture (see ingestion/ahrefs/README.md).
+# Local fixture is out of scope for this PRD (see PRD "Out of Scope").
 type: model
 materialize: true
 

@@ -1,8 +1,8 @@
 type: connector
 driver: bigquery
 
-# project_id / credentials come from the environment (.env, not committed):
-#   connector.bigquery.project_id
-#   connector.bigquery.google_application_credentials
-# TODO: fill in .env once the GCP project + service account are confirmed
-# (blocked on GSC/GA4 BigQuery export setup — see dev/rill-dashboard-handoff-v2.md §11).
+project_id: "{{ .env.bigquery_project_id }}"
+google_application_credentials: "{{ .env.bigquery_service_account_json }}"
+
+# Populate bigquery_project_id / bigquery_service_account_json in .env (see .env.example).
+# Blocked on GSC/GA4 BigQuery export setup — see dev/rill-dashboard-handoff-v2.md §11.

@@ -1,0 +1,5 @@
+# Object storage landing zone for the Ahrefs API-on-cron ingestion (see ingestion/ahrefs/).
+# Rill reads Parquet files here; it never calls the Ahrefs API directly.
+type: connector
+driver: gcs
+google_application_credentials: "{{ .env.gcs_service_account_json }}"
