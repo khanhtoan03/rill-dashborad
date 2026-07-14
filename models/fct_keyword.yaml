@@ -14,6 +14,41 @@
 # keyword x page_url x country x date; Ahrefs' forward-filled value only supplements
 # where GSC has no impressions to report (ADR-0004) -- GSC only surfaces queries that
 # already produced an impression, so it can't cover Ahrefs' full crawl-based universe.
+#
+# `position_delta` is LAG'd over this already-blended `position`, so the one day a
+# keyword's source switches (e.g. GSC starts reporting impressions for a keyword that
+# was previously Ahrefs-only) can show a delta driven by source disagreement rather
+# than a real rank change. Neither ADR-0001 nor ADR-0004 specifies handling for this;
+# left as-is rather than guessing at an unspecified reconciliation rule.
+#
+# `est_traffic` (Issue 03) is Ahrefs-only (ADR-0004) and forward-filled the same way as
+# `position` (ADR-0001) -- it's a crawl-based estimate, not a daily-observed value.
+# `traffic_value` has no verified per-keyword field in the Ahrefs API (see
+# dev/research/ahrefs-ga4-metric-availability.md) and is SKIPPED -- see metrics/keyword.yaml.
+#
+# `keyword_value` (Issue 03) = the keyword's own GSC clicks (real per-day data, not
+# forward-filled) x its ranking page's conversion rate (signups/sessions, from `fct_page`,
+# aggregated to page grain and joined by page_url per the issue's acceptance criteria).
+# Two caveats inherited from `fct_page`, not introduced here:
+#   1. `fct_page`'s `page_url` is the full Ahrefs/GSC URL on rows where GSC has data for
+#      that page, but a bare path (e.g. "/pricing") on rows sourced only from GA4/backend
+#      (see `fct_page`'s own header comment) -- `page_conversion` below strips the scheme+
+#      host from `fct_keyword.page_url` to match that bare-path convention when joining.
+#   2. `fct_page` joins GA4 (date x page_url x device grain) to backend signups (date x
+#      page_url grain, no device) via `USING (date, page_url)`, which repeats each day's
+#      signup count once per device row that day. Collapsing to (date, page_url) first
+#      before summing (MAX for signups, SUM for sessions) avoids inflating the conversion
+#      rate by the device count.
+#   3. ADR-0003 requires domain-scoping so paths like "/pricing" don't collide across
+#      eximagent.ai and eximgpt.com -- but `fct_page`'s GA4/backend-sourced rows carry no
+#      `domain` at all (its own TODO: those fixtures predate the two-domain decision), so
+#      there is no domain signal on the exact rows `page_conversion` needs (verified: every
+#      fct_page row with non-null signups/sessions has domain = NULL). Joining on
+#      `(domain, page_url)` here would be a no-op, not a fix. Concretely, this means
+#      eximgpt.com's keywords ranking on "/pricing" (e.g. "eximgpt pricing", "ai chatbot
+#      cost") currently get a conversion rate blended with eximagent.ai's "/pricing"
+#      traffic. Not fixable in this file without `fct_page`'s GA4/backend sources gaining
+#      real domain data first (out of scope here, tracked on `fct_page`'s own TODO).
 type: model
 materialize: true
 
@@ -33,7 +68,8 @@ sql: |
   calendar_ahrefs AS (
     SELECT
       c.domain, c.keyword, c.page_url, c.country, c.date,
-      a.position AS ahrefs_position_on_day
+      a.position AS ahrefs_position_on_day,
+      a.est_traffic AS ahrefs_est_traffic_on_day
     FROM calendar c
     LEFT JOIN {{ ref "stg_ahrefs_keywords" }} a
       ON a.domain = c.domain AND a.keyword = c.keyword AND a.page_url = c.page_url
@@ -46,42 +82,62 @@ sql: |
         PARTITION BY domain, keyword, page_url, country
         ORDER BY date
         ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
-      ) AS ahrefs_position
+      ) AS ahrefs_position,
+      LAST_VALUE(ahrefs_est_traffic_on_day IGNORE NULLS) OVER (
+        PARTITION BY domain, keyword, page_url, country
+        ORDER BY date
+        ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+      ) AS est_traffic
     FROM calendar_ahrefs
   ),
   gsc_kw AS (
-    SELECT date, domain, query AS keyword, page_url, country, position AS gsc_position
+    SELECT date, domain, query AS keyword, page_url, country, position AS gsc_position, clicks AS gsc_clicks
     FROM {{ ref "stg_gsc_queries" }}
+  ),
+  page_conversion AS (
+    SELECT
+      page_url,
+      SUM(signups) / NULLIF(SUM(sessions), 0) AS conversion_rate
+    FROM (
+      SELECT date, page_url, MAX(signups) AS signups, SUM(sessions) AS sessions
+      FROM {{ ref "fct_page" }}
+      GROUP BY 1, 2
+    )
+    GROUP BY 1
   ),
   positioned AS (
     SELECT
       f.domain, f.keyword, f.page_url, f.country, f.date,
-      COALESCE(g.gsc_position, f.ahrefs_position) AS position
+      COALESCE(g.gsc_position, f.ahrefs_position) AS position,
+      f.est_traffic,
+      g.gsc_clicks
     FROM ahrefs_ff f
-    LEFT JOIN gsc_kw g
-      ON g.domain = f.domain AND g.keyword = f.keyword AND g.page_url = f.page_url
-      AND g.country = f.country AND g.date = f.date
+    LEFT JOIN gsc_kw g USING (domain, keyword, page_url, country, date)
   )
   SELECT
-    domain,
-    keyword,
-    page_url,
-    country,
-    date,
-    position,
+    p.domain,
+    p.keyword,
+    p.page_url,
+    p.country,
+    p.date,
+    p.position,
     CASE
-      WHEN position <= 3 THEN 'Top 3'
-      WHEN position <= 10 THEN '4-10'
-      WHEN position <= 20 THEN '11-20'
-      WHEN position <= 50 THEN '21-50'
-      WHEN position <= 100 THEN '51-100'
+      WHEN p.position <= 3 THEN 'Top 3'
+      WHEN p.position <= 10 THEN '4-10'
+      WHEN p.position <= 20 THEN '11-20'
+      WHEN p.position <= 50 THEN '21-50'
+      WHEN p.position <= 100 THEN '51-100'
       ELSE NULL
     END AS position_bucket,
-    position BETWEEN 11 AND 20 AS is_striking_distance,
-    position - LAG(position) OVER (
-      PARTITION BY domain, keyword, page_url, country ORDER BY date
-    ) AS position_delta
-  FROM positioned
+    p.position BETWEEN 11 AND 20 AS is_striking_distance,
+    p.position - LAG(p.position) OVER (
+      PARTITION BY p.domain, p.keyword, p.page_url, p.country ORDER BY p.date
+    ) AS position_delta,
+    p.est_traffic,
+    p.gsc_clicks * pc.conversion_rate AS keyword_value
+  FROM positioned p
+  LEFT JOIN page_conversion pc
+    ON pc.page_url = regexp_replace(p.page_url, '^https?://[^/]+', '')
 
 tests:
   - name: no_null_grain_keys
@@ -121,8 +177,44 @@ tests:
   - name: forward_fill_flat_keyword_has_zero_delta
     sql: SELECT 'fail' WHERE NOT EXISTS (SELECT 1 FROM fct_keyword WHERE keyword = 'kw-ff-flat' AND domain = 'eximagent.ai' AND date = DATE '2026-07-01' AND position = 25 AND position_delta = 0)
   - name: gsc_canonical_overrides_ahrefs_when_available
-    sql: SELECT 'fail' WHERE NOT EXISTS (SELECT 1 FROM fct_keyword WHERE keyword = 'pricing' AND domain = 'eximagent.ai' AND country = 'USA' AND date = DATE '2026-06-25' AND ABS(position - (24383.0/683 + 1)) < 0.0001)
+    sql: |
+      SELECT 'fail' WHERE NOT EXISTS (
+        SELECT 1 FROM fct_keyword fk
+        JOIN stg_gsc_queries g
+          ON g.domain = fk.domain AND g.query = fk.keyword AND g.page_url = fk.page_url
+          AND g.country = fk.country AND g.date = fk.date
+        WHERE fk.keyword = 'pricing' AND fk.domain = 'eximagent.ai' AND fk.country = 'USA'
+          AND fk.date = DATE '2026-06-25' AND ABS(fk.position - g.position) < 0.0001
+      )
   - name: ahrefs_supplements_when_gsc_has_no_data
     sql: SELECT 'fail' WHERE NOT EXISTS (SELECT 1 FROM fct_keyword WHERE keyword = 'pricing' AND domain = 'eximagent.ai' AND country = 'USA' AND date = DATE '2026-06-21' AND position = 5)
+  - name: est_traffic_holds_last_known_value_on_gap_day
+    sql: SELECT 'fail' WHERE NOT EXISTS (SELECT 1 FROM fct_keyword WHERE keyword = 'kw-ff-improved' AND domain = 'eximagent.ai' AND date = DATE '2026-06-25' AND est_traffic = 150)
+  - name: est_traffic_updates_on_recrawl
+    sql: |
+      SELECT 'fail' WHERE
+        NOT EXISTS (SELECT 1 FROM fct_keyword WHERE keyword = 'kw-ff-improved' AND domain = 'eximagent.ai' AND date = DATE '2026-07-01' AND est_traffic = 400)
+        OR NOT EXISTS (SELECT 1 FROM fct_keyword WHERE keyword = 'kw-ff-declined' AND domain = 'eximagent.ai' AND date = DATE '2026-07-01' AND est_traffic = 150)
+  - name: keyword_value_equals_gsc_clicks_times_page_conversion_rate
+    sql: |
+      SELECT 'fail' WHERE NOT EXISTS (
+        SELECT 1 FROM fct_keyword fk
+        JOIN stg_gsc_queries g
+          ON g.domain = fk.domain AND g.query = fk.keyword AND g.page_url = fk.page_url
+          AND g.country = fk.country AND g.date = fk.date
+        JOIN (
+          SELECT page_url, SUM(signups) / NULLIF(SUM(sessions), 0) AS conversion_rate
+          FROM (
+            SELECT date, page_url, MAX(signups) AS signups, SUM(sessions) AS sessions
+            FROM fct_page GROUP BY 1, 2
+          )
+          GROUP BY 1
+        ) pc ON pc.page_url = regexp_replace(fk.page_url, '^https?://[^/]+', '')
+        WHERE fk.keyword = 'pricing' AND fk.domain = 'eximagent.ai' AND fk.country = 'USA'
+          AND fk.date = DATE '2026-06-25'
+          AND ABS(fk.keyword_value - g.clicks * pc.conversion_rate) < 0.0001
+      )
+  - name: keyword_value_is_null_without_gsc_clicks_that_day
+    sql: SELECT 'fail' WHERE NOT EXISTS (SELECT 1 FROM fct_keyword WHERE keyword = 'kw-top3-edge' AND domain = 'eximagent.ai' AND date = DATE '2026-06-20' AND keyword_value IS NULL)
   - name: has_rows
     sql: SELECT 'fail' WHERE (SELECT COUNT(*) FROM fct_keyword) = 0

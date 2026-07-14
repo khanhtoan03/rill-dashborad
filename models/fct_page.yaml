@@ -8,7 +8,9 @@
 # page_url collisions across the two domains (e.g. both having "/pricing") aren't yet
 # guarded against on the ga4/backend side. TODO: add `domain` to stg_ga4_landing and
 # stg_backend_signups (fixture + model) and fold it into the join keys once those
-# sources are revisited, same fix already applied to the GSC side.
+# sources are revisited, same fix already applied to the GSC side. This now also affects
+# `fct_keyword`'s `keyword_value` (Issue 03), which reads signups/sessions from here --
+# see `fct_keyword.yaml`'s header comment.
 type: model
 materialize: true
 

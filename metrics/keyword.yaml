@@ -3,9 +3,10 @@
 # defines which keywords exist at all (CONTEXT.md "Keyword universe"), so keyword_count
 # reflects Ahrefs' universe regardless of which source supplied a given row's position.
 #
-# Ahrefs-proprietary metrics (Estimated organic traffic, Traffic value ($)) and the
-# keyword_value/Cannibalization measures are out of scope for this slice -- see Issues 03
-# and 04.
+# Estimated organic traffic and Keyword value (Issue 03) are added below. Traffic value ($)
+# has no verified per-keyword field in the Ahrefs API -- see
+# dev/research/ahrefs-ga4-metric-availability.md -- so it's SKIPPED rather than guessed at.
+# Cannibalization is out of scope for this slice -- see Issue 04.
 type: metrics_view
 display_name: Keyword
 description: Organic keyword universe and position tracking, blended from Ahrefs (universe, crawl-based position) and GSC (canonical position where available).
@@ -53,12 +54,27 @@ measures:
 
   - name: improved_count
     display_name: Improved Keywords
-    description: Keywords whose position got better (lower) over the comparison window
+    description: Keywords with a day-over-day position improvement (lower position) on at least one day in the selected window
     expression: COUNT(DISTINCT keyword) FILTER (WHERE position_delta < 0)
     format_preset: humanize
 
   - name: declined_count
     display_name: Declined Keywords
-    description: Keywords whose position got worse (higher) over the comparison window
+    description: Keywords with a day-over-day position decline (higher position) on at least one day in the selected window
     expression: COUNT(DISTINCT keyword) FILTER (WHERE position_delta > 0)
     format_preset: humanize
+
+  - name: est_traffic_total
+    display_name: Estimated Organic Traffic
+    description: Ahrefs' estimated monthly organic-search visitors, averaged across the selected window's days -- SUM(est_traffic) alone would inflate with window length, since est_traffic is forward-filled between Ahrefs re-crawls (ADR-0001) rather than observed daily
+    expression: SUM(est_traffic) / NULLIF(COUNT(DISTINCT date), 0)
+    format_preset: humanize
+
+  # SKIPPED: Traffic value ($) -- no verified per-keyword dollar-value field on Ahrefs'
+  # Organic Keywords API endpoint; see dev/research/ahrefs-ga4-metric-availability.md.
+
+  - name: keyword_value_total
+    display_name: Keyword Value
+    description: Real click-driven value -- GSC clicks (keyword grain) x the ranking page's conversion rate (signups/sessions, from fct_page) -- distinct from Ahrefs' own (unavailable) Traffic value estimate
+    expression: SUM(keyword_value)
+    format_preset: currency_usd

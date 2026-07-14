@@ -7,11 +7,12 @@
 # Field mapping verified against
 # https://docs.ahrefs.com/en/api/reference/site-explorer/get-organic-keywords
 # (checked 2026-07-14): `best_position_url` -> `page_url`, `best_position` -> `position`,
-# `keyword_country` -> `country`. The endpoint's confirmed traffic-related fields are
-# `sum_traffic` (organic visits) and `cpc` (USD cents) -- no standalone dollar-denominated
-# "traffic value" field was confirmed in the available docs excerpt. Deferring
-# est_traffic/traffic_value to Issue 03 rather than guessing at an unconfirmed shape here
-# (see CLAUDE.md "verify real schema before building fixtures").
+# `keyword_country` -> `country`, `sum_traffic` -> `est_traffic` (an estimation of monthly
+# organic-search visitors for the keyword). No standalone dollar-denominated "traffic value"
+# field exists at keyword grain on this endpoint -- see
+# dev/research/ahrefs-ga4-metric-availability.md (Issue 03) for the full schema check;
+# `traffic_value` is SKIPPED in metrics/keyword.yaml rather than guessed at here (see
+# CLAUDE.md "verify real schema before building fixtures").
 #
 # The endpoint is queried per `target` (domain) and `date`, so a real ingestion script
 # tags each row with `domain` from its per-target request loop -- same pattern as
@@ -31,5 +32,6 @@ sql: |
     best_position_url AS page_url,
     keyword_country AS country,
     best_position AS position,
+    sum_traffic AS est_traffic,
     crawl_date::DATE AS crawl_date
   FROM read_csv('data/fixtures/raw_ahrefs_keywords.csv', header=true, auto_detect=true)
