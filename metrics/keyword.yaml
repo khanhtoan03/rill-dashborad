@@ -6,7 +6,11 @@
 # Estimated organic traffic and Keyword value (Issue 03) are added below. Traffic value ($)
 # has no verified per-keyword field in the Ahrefs API -- see
 # dev/research/ahrefs-ga4-metric-availability.md -- so it's SKIPPED rather than guessed at.
-# Cannibalization is out of scope for this slice -- see Issue 04.
+#
+# Cannibalization (Issue 04) counts keywords whose GSC-observed ranking URL isn't stable
+# within fct_keyword's trailing-28-day `is_cannibalized` flag (ADR-0002) -- see
+# fct_keyword.sql's header comment for why that window is a fixed trailing calculation
+# rather than a live binding to whichever time range is selected in Explore.
 type: metrics_view
 display_name: Keyword
 description: Organic keyword universe and position tracking, blended from Ahrefs (universe, crawl-based position) and GSC (canonical position where available).
@@ -78,3 +82,10 @@ measures:
     description: Real click-driven value -- GSC clicks (keyword grain) x the ranking page's conversion rate (signups/sessions, from fct_page) -- distinct from Ahrefs' own (unavailable) Traffic value estimate
     expression: SUM(keyword_value)
     format_preset: currency_usd
+
+  - name: cannibalization_count
+    display_name: Cannibalized Keywords
+    description: Keywords served by more than one distinct ranking URL (GSC) within the trailing comparison window (ADR-0002) -- pages competing against each other for the same query, not momentary same-day cross-country variation
+    expression: COUNT(DISTINCT keyword) FILTER (WHERE is_cannibalized)
+    format_preset: humanize
+    lower_is_better: true

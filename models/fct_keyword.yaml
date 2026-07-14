@@ -26,6 +26,32 @@
 # `traffic_value` has no verified per-keyword field in the Ahrefs API (see
 # dev/research/ahrefs-ga4-metric-availability.md) and is SKIPPED -- see metrics/keyword.yaml.
 #
+# `is_cannibalized` (Issue 04, ADR-0002) flags a keyword whose GSC-observed ranking URL
+# is not stable within a trailing 28-day window -- COUNT(DISTINCT page_url) > 1 across
+# that window, matching the Explore dashboard's default P28D comparison range. It is
+# computed from `stg_gsc_queries` alone (dev/questions-for-lead.md #1: "Cannibalization
+# is GSC-only"), independent of the Ahrefs-defined page_url this row otherwise carries.
+#
+# Two deviations from ADR-0002's/Issue 04's literal text, both flagged in
+# dev/questions-for-lead.md #3 for lead sign-off rather than decided silently:
+#   1. Evaluated per (domain, keyword, country), not per (domain, keyword) as ADR-0002's
+#      "COUNT(DISTINCT ranking_url) > 1 per query" literally reads. Without the country
+#      partition, two countries each consistently ranking the query on their own distinct,
+#      legitimately-localized page (e.g. a permanent /pricing-us vs /pricing-uk split) would
+#      look identical to a query whose URL is genuinely changing over time -- indistinguishable
+#      from the false positive CONTEXT.md's "Cannibalization" entry calls out ("not merely
+#      appearing under multiple URLs within a single day, e.g. cross-country variation").
+#      A per-day-only fix (collapse to one representative URL per day, ignoring country)
+#      was considered and rejected: on a day where two countries genuinely tie, picking a
+#      "representative" URL has no non-arbitrary rule, and any tie-break (e.g. by clicks)
+#      would flap between URLs on ordinary day-to-day click noise and manufacture false
+#      flags -- country-partitioning avoids needing that arbitrary rule at all.
+#   2. The 28-day window is a fixed trailing window baked into the model (like
+#      `position_delta`'s LAG), not a live binding to whatever time range a user has picked
+#      in Explore (P7D/P90D) -- Rill measures can't correlate a per-group HAVING check
+#      against the query-time filter, so this is evaluated once per calendar day here, same
+#      as every other derived field on this table.
+#
 # `keyword_value` (Issue 03) = the keyword's own GSC clicks (real per-day data, not
 # forward-filled) x its ranking page's conversion rate (signups/sessions, from `fct_page`,
 # aggregated to page grain and joined by page_url per the issue's acceptance criteria).
@@ -94,6 +120,19 @@ sql: |
     SELECT date, domain, query AS keyword, page_url, country, position AS gsc_position, clicks AS gsc_clicks
     FROM {{ ref "stg_gsc_queries" }}
   ),
+  calendar_kw AS (
+    SELECT DISTINCT domain, keyword, country, date FROM calendar
+  ),
+  cannibalization AS (
+    SELECT
+      c.domain, c.keyword, c.country, c.date,
+      COUNT(DISTINCT g.page_url) > 1 AS is_cannibalized
+    FROM calendar_kw c
+    LEFT JOIN gsc_kw g
+      ON g.domain = c.domain AND g.keyword = c.keyword AND g.country = c.country
+      AND g.date BETWEEN c.date - INTERVAL 27 DAY AND c.date
+    GROUP BY c.domain, c.keyword, c.country, c.date
+  ),
   page_conversion AS (
     SELECT
       page_url,
@@ -134,10 +173,13 @@ sql: |
       PARTITION BY p.domain, p.keyword, p.page_url, p.country ORDER BY p.date
     ) AS position_delta,
     p.est_traffic,
-    p.gsc_clicks * pc.conversion_rate AS keyword_value
+    p.gsc_clicks * pc.conversion_rate AS keyword_value,
+    COALESCE(cn.is_cannibalized, false) AS is_cannibalized
   FROM positioned p
   LEFT JOIN page_conversion pc
     ON pc.page_url = regexp_replace(p.page_url, '^https?://[^/]+', '')
+  LEFT JOIN cannibalization cn
+    ON cn.domain = p.domain AND cn.keyword = p.keyword AND cn.country = p.country AND cn.date = p.date
 
 tests:
   - name: no_null_grain_keys
@@ -216,5 +258,26 @@ tests:
       )
   - name: keyword_value_is_null_without_gsc_clicks_that_day
     sql: SELECT 'fail' WHERE NOT EXISTS (SELECT 1 FROM fct_keyword WHERE keyword = 'kw-top3-edge' AND domain = 'eximagent.ai' AND date = DATE '2026-06-20' AND keyword_value IS NULL)
+  - name: cannibalization_not_flagged_for_same_day_cross_country_variation
+    sql: |
+      SELECT 'fail' WHERE EXISTS (
+        SELECT 1 FROM fct_keyword
+        WHERE keyword = 'kw-cannib-safe' AND domain = 'eximagent.ai' AND country = 'USA'
+          AND date = DATE '2026-06-27' AND is_cannibalized
+      )
+  - name: cannibalization_not_flagged_before_second_url_enters_window
+    sql: |
+      SELECT 'fail' WHERE EXISTS (
+        SELECT 1 FROM fct_keyword
+        WHERE keyword = 'kw-cannib-real' AND domain = 'eximagent.ai' AND country = 'USA'
+          AND date = DATE '2026-06-22' AND is_cannibalized
+      )
+  - name: cannibalization_flagged_when_ranking_url_changes_within_window
+    sql: |
+      SELECT 'fail' WHERE NOT EXISTS (
+        SELECT 1 FROM fct_keyword
+        WHERE keyword = 'kw-cannib-real' AND domain = 'eximagent.ai' AND country = 'USA'
+          AND date = DATE '2026-06-27' AND is_cannibalized
+      )
   - name: has_rows
     sql: SELECT 'fail' WHERE (SELECT COUNT(*) FROM fct_keyword) = 0

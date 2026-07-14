@@ -35,3 +35,24 @@ Open decisions surfaced while grilling the Keyword-section implementation (dev/r
    wouldn't know to include). Whoever implements the `branded`/`non-branded` filter
    should treat these terms as provisional and flag the swap-in as a follow-up, not
    silently ship them as final.
+
+3. **OPEN — engineering interpretation, not yet confirmed by the project lead.**
+   Issue 04 (Cannibalization detection, `fct_keyword.sql`'s `is_cannibalized` field)
+   implements two decisions that go beyond ADR-0002's literal text:
+
+   - **Per-country partitioning.** ADR-0002 and Issue 04's acceptance criteria both define
+     Cannibalization as `COUNT(DISTINCT ranking_url) > 1` **per query**, with no country
+     grain. Implemented instead as `COUNT(DISTINCT ranking_url) > 1` **per (query, country)**
+     — see `fct_keyword.sql`'s `is_cannibalized` header comment for the full rationale (in
+     short: without a country partition, two countries permanently ranking two different,
+     legitimately-localized pages for the same query would be indistinguishable from real
+     self-competition). Defensible, but not what the ADR/issue literally say — flag for
+     confirmation before treating `cannibalization_count` as authoritative.
+   - **Fixed trailing-28-day window vs. Explore's selected time range.** ADR-0002 measures
+     Cannibalization "across the dashboard's global comparison window" ("e.g. the same
+     rolling 28 days"). `keyword_explore.yaml` lets users pick P7D/P28D/P90D, but
+     `is_cannibalized` is a fixed trailing-28-day window baked into the model (matching
+     Explore's *default*), not a live binding to whichever range is currently selected —
+     Rill's metrics-layer measures can't parametrize a model-layer window off the
+     query-time filter. `cannibalization_count`'s delta/trend will not change window when a
+     user picks P7D or P90D, unlike every sibling measure on this dashboard.

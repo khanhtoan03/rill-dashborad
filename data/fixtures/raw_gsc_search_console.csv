@@ -279,3 +279,15 @@ data_date,site_url,query,url,country,clicks,impressions,sum_position
 2026-07-04,sc-domain:eximgpt.com,ai agents explained,https://eximgpt.com/blog/ai-agents,GBR,4,92,1923
 2026-07-04,sc-domain:eximgpt.com,what is an ai agent,https://eximgpt.com/blog/ai-agents,USA,21,531,4514
 2026-07-04,sc-domain:eximgpt.com,what is an ai agent,https://eximgpt.com/blog/ai-agents,GBR,4,132,5465
+2026-06-20,sc-domain:eximagent.ai,kw-cannib-real,https://eximagent.ai/page-a,USA,10,200,600
+2026-06-21,sc-domain:eximagent.ai,kw-cannib-real,https://eximagent.ai/page-a,USA,12,210,650
+2026-06-22,sc-domain:eximagent.ai,kw-cannib-real,https://eximagent.ai/page-a,USA,9,190,580
+2026-06-23,sc-domain:eximagent.ai,kw-cannib-real,https://eximagent.ai/page-a,USA,11,205,610
+2026-06-24,sc-domain:eximagent.ai,kw-cannib-real,https://eximagent.ai/page-a,USA,8,180,560
+2026-06-25,sc-domain:eximagent.ai,kw-cannib-real,https://eximagent.ai/page-b,USA,14,220,540
+2026-06-26,sc-domain:eximagent.ai,kw-cannib-real,https://eximagent.ai/page-b,USA,15,230,530
+2026-06-27,sc-domain:eximagent.ai,kw-cannib-real,https://eximagent.ai/page-b,USA,16,240,520
+2026-06-25,sc-domain:eximagent.ai,kw-cannib-safe,https://eximagent.ai/page-c,USA,20,300,900
+2026-06-25,sc-domain:eximagent.ai,kw-cannib-safe,https://eximagent.ai/page-d,GBR,18,280,850
+2026-06-26,sc-domain:eximagent.ai,kw-cannib-safe,https://eximagent.ai/page-c,USA,22,310,880
+2026-06-27,sc-domain:eximagent.ai,kw-cannib-safe,https://eximagent.ai/page-c,USA,19,290,870
