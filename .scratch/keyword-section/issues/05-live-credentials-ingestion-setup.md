@@ -30,12 +30,15 @@ landing-zone bucket for Ahrefs data, and an external Ahrefs API-on-cron ingestio
       `BigQuery Job User`; granted `Storage Object Viewer` on the GCS landing bucket
 - [x] `.env` populated with real credentials locally; `wsl rill validate` / `wsl rill
       start` confirm both `bigquery` and `gcs` connectors authenticate successfully
+- [x] GSC bulk export set up for both domains without a dataset-name collision — Rill's
+      Data Explorer shows both `searchconsole_eximagent` and `searchconsole_eximgpt`
+      datasets under the `bigquery` connector
 
 ## Acceptance criteria (remaining)
 
-- [ ] GSC bulk export confirmed live and landing data for both `eximagent.ai` and
-      `eximgpt.com` (separate BigQuery dataset name per property — Google requires this,
-      the default `searchconsole` name only works for the first one)
+- [ ] GSC bulk export tables confirmed **non-empty** (`searchdata_site_impression` /
+      `searchdata_url_impression` inside each dataset) — datasets existing doesn't by
+      itself confirm rows have landed; export can take up to 48h after setup
 - [ ] GA4 → BigQuery link confirmed live for both domains
 - [ ] Ahrefs project "Eximgpt" (`*.eximgpt.com/*`) has a completed crawl (was listed
       under "Without crawls" as of this setup session)
