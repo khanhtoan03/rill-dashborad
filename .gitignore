@@ -4,3 +4,7 @@ tmp/
 # Secrets
 .env
 .env.local
+
+# Python
+__pycache__/
+*.pyc
