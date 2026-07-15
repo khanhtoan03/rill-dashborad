@@ -85,7 +85,7 @@ measures:
 
   - name: cannibalization_count
     display_name: Cannibalized Keywords
-    description: Keywords served by more than one distinct ranking URL (GSC) within the trailing comparison window (ADR-0002) -- pages competing against each other for the same query, not momentary same-day cross-country variation
+    description: Keywords served by more than one distinct ranking URL (GSC) for the same country within a fixed trailing 28-day window (ADR-0002) -- pages competing against each other for the same query/market, not momentary same-day cross-country variation. Always a trailing 28 days regardless of the time range selected above -- does not shrink/grow with P7D/P90D like the other tiles on this dashboard.
     expression: COUNT(DISTINCT keyword) FILTER (WHERE is_cannibalized)
     format_preset: humanize
     lower_is_better: true

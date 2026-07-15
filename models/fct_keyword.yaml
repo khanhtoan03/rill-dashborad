@@ -32,25 +32,27 @@
 # computed from `stg_gsc_queries` alone (dev/questions-for-lead.md #1: "Cannibalization
 # is GSC-only"), independent of the Ahrefs-defined page_url this row otherwise carries.
 #
-# Two deviations from ADR-0002's/Issue 04's literal text, both flagged in
-# dev/questions-for-lead.md #3 for lead sign-off rather than decided silently:
+# Two deliberate departures from ADR-0002's/Issue 04's literal text -- resolved as
+# engineering decisions (see dev/questions-for-lead.md #3 for the full writeup) rather
+# than left as an open question, since both are more design calls than genuine ambiguity:
 #   1. Evaluated per (domain, keyword, country), not per (domain, keyword) as ADR-0002's
-#      "COUNT(DISTINCT ranking_url) > 1 per query" literally reads. Without the country
-#      partition, two countries each consistently ranking the query on their own distinct,
-#      legitimately-localized page (e.g. a permanent /pricing-us vs /pricing-uk split) would
-#      look identical to a query whose URL is genuinely changing over time -- indistinguishable
-#      from the false positive CONTEXT.md's "Cannibalization" entry calls out ("not merely
-#      appearing under multiple URLs within a single day, e.g. cross-country variation").
-#      A per-day-only fix (collapse to one representative URL per day, ignoring country)
-#      was considered and rejected: on a day where two countries genuinely tie, picking a
-#      "representative" URL has no non-arbitrary rule, and any tie-break (e.g. by clicks)
-#      would flap between URLs on ordinary day-to-day click noise and manufacture false
-#      flags -- country-partitioning avoids needing that arbitrary rule at all.
+#      "COUNT(DISTINCT ranking_url) > 1 per query" literally reads. Country-specific
+#      ranking URLs for the same query (hreflang / geo-targeted landing pages) are a
+#      standard, intentional SEO pattern, not a hypothetical -- a country-blind count would
+#      misflag any site using it as self-competition. A per-day-only fix (collapse to one
+#      representative URL per day, ignoring country) was considered and rejected: on a day
+#      where two countries genuinely tie, picking a "representative" URL has no
+#      non-arbitrary rule, and any tie-break (e.g. by clicks) would flap between URLs on
+#      ordinary day-to-day click noise and manufacture false flags.
 #   2. The 28-day window is a fixed trailing window baked into the model (like
 #      `position_delta`'s LAG), not a live binding to whatever time range a user has picked
-#      in Explore (P7D/P90D) -- Rill measures can't correlate a per-group HAVING check
-#      against the query-time filter, so this is evaluated once per calendar day here, same
-#      as every other derived field on this table.
+#      in Explore (P7D/P90D) -- both because Rill measures can't correlate a per-group
+#      HAVING check against the query-time filter, and because the *original* handoff spec
+#      (dev/rill-dashboard-handoff-v2.md §2) describes one fixed, global comparison window
+#      ("Last 28 days vs prior 28") driving every tile, not a per-tile-adjustable one -- the
+#      P7D/P90D picker is an artifact of Explore (Issue 02), not something the spec asked
+#      for. metrics/keyword.yaml's `cannibalization_count` description makes the mismatch
+#      with its sibling measures explicit rather than leaving it silent.
 #
 # `keyword_value` (Issue 03) = the keyword's own GSC clicks (real per-day data, not
 # forward-filled) x its ranking page's conversion rate (signups/sessions, from `fct_page`,
