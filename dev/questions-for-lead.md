@@ -36,23 +36,40 @@ Open decisions surfaced while grilling the Keyword-section implementation (dev/r
    should treat these terms as provisional and flag the swap-in as a follow-up, not
    silently ship them as final.
 
-3. **OPEN — engineering interpretation, not yet confirmed by the project lead.**
+3. **OPEN (bullet 1) / DOCUMENTED (bullet 2) — engineering interpretation.**
    Issue 04 (Cannibalization detection, `fct_keyword.sql`'s `is_cannibalized` field)
-   implements two decisions that go beyond ADR-0002's literal text:
+   implements two decisions that go beyond ADR-0002's literal text. Checked both against
+   `dev/rill-dashboard-handoff.md` / `dev/rill-dashboard-handoff-v2.md` (the full original
+   spec, not just the ADR) for anything that resolves them — one remains genuinely open,
+   the other turned out to be better-supported by the original spec than ADR-0002's
+   wording alone suggested:
 
-   - **Per-country partitioning.** ADR-0002 and Issue 04's acceptance criteria both define
-     Cannibalization as `COUNT(DISTINCT ranking_url) > 1` **per query**, with no country
-     grain. Implemented instead as `COUNT(DISTINCT ranking_url) > 1` **per (query, country)**
-     — see `fct_keyword.sql`'s `is_cannibalized` header comment for the full rationale (in
-     short: without a country partition, two countries permanently ranking two different,
-     legitimately-localized pages for the same query would be indistinguishable from real
-     self-competition). Defensible, but not what the ADR/issue literally say — flag for
-     confirmation before treating `cannibalization_count` as authoritative.
-   - **Fixed trailing-28-day window vs. Explore's selected time range.** ADR-0002 measures
-     Cannibalization "across the dashboard's global comparison window" ("e.g. the same
-     rolling 28 days"). `keyword_explore.yaml` lets users pick P7D/P28D/P90D, but
-     `is_cannibalized` is a fixed trailing-28-day window baked into the model (matching
-     Explore's *default*), not a live binding to whichever range is currently selected —
-     Rill's metrics-layer measures can't parametrize a model-layer window off the
-     query-time filter. `cannibalization_count`'s delta/trend will not change window when a
-     user picks P7D or P90D, unlike every sibling measure on this dashboard.
+   - **Per-country partitioning — still open.** ADR-0002 and Issue 04's acceptance
+     criteria both define Cannibalization as `COUNT(DISTINCT ranking_url) > 1` **per
+     query**, with no country grain. Implemented instead as
+     `COUNT(DISTINCT ranking_url) > 1` **per (query, country)** — see `fct_keyword.sql`'s
+     `is_cannibalized` header comment for the full rationale (in short: without a country
+     partition, two countries permanently ranking two different, legitimately-localized
+     pages for the same query would be indistinguishable from real self-competition).
+     The handoff doc's only related text is §10.1's original open question — "Scope: how
+     many domains/sites; **multi-country**? (drives `domain`/`country` dims)" — which
+     ADR-0003 only half-resolved (confirmed 2 domains; never addressed whether a query can
+     legitimately resolve to different URLs per country). No spec text settles this either
+     way. Defensible, but still an engineering judgment call — flag for confirmation
+     before treating `cannibalization_count` as authoritative.
+   - **Fixed trailing-28-day window vs. Explore's selected time range — spec actually
+     supports the fixed window.** ADR-0002 measures Cannibalization "across the
+     dashboard's global comparison window" ("e.g. the same rolling 28 days"), which read in
+     isolation sounds like it should track whatever range a user has picked.
+     `keyword_explore.yaml` lets users pick P7D/P28D/P90D, but `is_cannibalized` is a fixed
+     trailing-28-day window baked into the model, not a live binding to the selected range.
+     Re-reading the *original* handoff spec (`dev/rill-dashboard-handoff-v2.md` §2) shows
+     the comparison window was never meant to be per-tile-adjustable at all: the header
+     mockup shows one fixed, global chip — `[Window: Last 28d vs prior 28]` — with the
+     text "*the comparison window is global — it drives every delta on the page*." The
+     P7D/P28D/P90D picker is an artifact of choosing Rill's Explore dashboard type
+     (Issue 02) to implement this section, not something the original spec asked for. So a
+     fixed 28-day cannibalization window is, if anything, *closer* to the literal spec's
+     intent than dynamically following Explore's picker — it's the other measures (which
+     do follow the picker) that depart from the original "one fixed global window" design,
+     not this one. Documented here for visibility, not flagged as a risk.
