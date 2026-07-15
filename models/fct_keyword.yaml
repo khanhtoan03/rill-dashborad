@@ -170,7 +170,12 @@ sql: |
       WHEN p.position <= 100 THEN '51-100'
       ELSE NULL
     END AS position_bucket,
-    p.position BETWEEN 11 AND 20 AS is_striking_distance,
+    -- Mirrors position_bucket's own '11-20' boundary (>10 AND <=20), not `BETWEEN 11 AND 20`.
+    -- GSC position is a per-day average (sum_position / impressions + 1), essentially never
+    -- a whole number, so `BETWEEN 11 AND 20` silently excluded the entire 10.0-10.999 range
+    -- from is_striking_distance while position_bucket correctly called it '11-20' -- a real
+    -- bug, only ever caught once realistic fractional GSC positions existed in fixture data.
+    p.position > 10 AND p.position <= 20 AS is_striking_distance,
     p.position - LAG(p.position) OVER (
       PARTITION BY p.domain, p.keyword, p.page_url, p.country ORDER BY p.date
     ) AS position_delta,
@@ -200,6 +205,13 @@ tests:
       SELECT 'fail' WHERE
         NOT EXISTS (SELECT 1 FROM fct_keyword WHERE keyword = 'kw-11-20-start' AND position = 11 AND position_bucket = '11-20' AND is_striking_distance)
         OR NOT EXISTS (SELECT 1 FROM fct_keyword WHERE keyword = 'kw-11-20-end' AND position = 20 AND position_bucket = '11-20' AND is_striking_distance)
+  - name: fractional_position_in_11_20_range_is_striking_distance
+    sql: |
+      SELECT 'fail' WHERE NOT EXISTS (
+        SELECT 1 FROM fct_keyword
+        WHERE keyword = 'kw-fractional-striking' AND domain = 'eximagent.ai' AND date = DATE '2026-06-20'
+          AND ABS(position - 10.5) < 0.0001 AND position_bucket = '11-20' AND is_striking_distance
+      )
   - name: position_bucket_21_50
     sql: |
       SELECT 'fail' WHERE
