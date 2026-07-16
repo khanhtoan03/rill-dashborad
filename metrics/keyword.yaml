@@ -89,3 +89,36 @@ measures:
     expression: COUNT(DISTINCT keyword) FILTER (WHERE is_cannibalized)
     format_preset: humanize
     lower_is_better: true
+
+# Inlined here (Issue 05) rather than left as the separate dashboards/keyword_explore.yaml
+# file, per Rill's documented pattern for customizing a metrics view's auto-generated
+# explore (rill-metrics-view skill, "Auto-generated explore") -- having both
+# metrics/keyword.yaml (auto-generating an explore named "keyword") and
+# dashboards/keyword_explore.yaml (a hand-built explore named "keyword_explore") produced
+# two separate Explore resources that both displayed as "Keyword" in the UI's Explore
+# switcher, indistinguishable to end users.
+explore:
+  display_name: Keyword
+
+  time_ranges:
+    - P7D
+    - P28D
+    - P90D
+
+  defaults:
+    time_range: P28D
+    comparison_mode: time
+    measures:
+      - keyword_count
+      - top3_count
+      - top10_count
+      - striking_distance_count
+      - improved_count
+      - declined_count
+      - est_traffic_total
+      - keyword_value_total
+      - cannibalization_count
+    dimensions:
+      - position_bucket
+      - country
+      - page_url

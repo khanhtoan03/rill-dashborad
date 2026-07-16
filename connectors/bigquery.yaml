@@ -4,5 +4,12 @@ driver: bigquery
 project_id: "{{ .env.bigquery_project_id }}"
 google_application_credentials: "{{ .env.bigquery_service_account_json }}"
 
+# rill-reader (see .env) only has BigQuery Data Viewer + Job User -- confirmed live
+# 2026-07-16 that this is NOT enough for the default BigQuery Storage Read API models
+# use to bulk-load query results into DuckDB (fails with "query results cannot be read
+# with the BigQuery Storage Read API"). Falling back to the slower standard API rather
+# than requesting a broader IAM role, since this project's GSC pull is small (single-
+# digit thousands of rows/day) and standard-API latency is a non-issue at this volume.
+allow_standard_api: true
+
 # Populate bigquery_project_id / bigquery_service_account_json in .env (see .env.example).
-# Blocked on GSC/GA4 BigQuery export setup — see dev/rill-dashboard-handoff-v2.md §11.

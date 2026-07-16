@@ -15,18 +15,23 @@
 #     (stg_gsc_pages, stg_gsc_queries, fct_page/fct_keyword) can keep doing plain AVG()
 #     over an already-correct per-row `position` value without knowing this.
 #
-# TODO: swap `read_csv(...)` for the live `bigquery` connector once the GSC BigQuery
-# export is set up (dev/rill-dashboard-handoff-v2.md §11); local fixture is out of
-# scope for this PRD (see PRD "Out of Scope"). Note the live export is actually 2 tables
-# per domain (searchconsole_eximagent / searchconsole_eximgpt datasets) -- the prod branch
-# will need a UNION ALL across both, not a single FROM.
+# Live (default/prod) branch reads the real GSC bulk export, confirmed non-empty for
+# both domains 2026-07-16 (`searchconsole_eximagent` / `searchconsole_eximgpt` datasets,
+# `searchdata_url_impression` table) -- one table per domain (Google requires a unique
+# dataset name per GSC property), unioned here since there's no single cross-domain view.
+# Real column types confirmed via INFORMATION_SCHEMA.COLUMNS: `data_date` is already
+# DATE (no cast needed), `site_url`/`url`/`query`/`country` are STRING as assumed.
+#
+# `dev:` keeps the local CSV fixture (out of scope for this PRD, see PRD "Out of Scope")
+# so local development and this model's downstream tests (fct_page/fct_keyword) keep
+# working without live BigQuery access.
 type: model
 materialize: true
 
-connector: duckdb
+connector: bigquery
 sql: |
   SELECT
-    data_date::DATE AS date,
+    data_date AS date,
     REPLACE(site_url, 'sc-domain:', '') AS domain,
     query,
     url AS page_url,
@@ -34,4 +39,29 @@ sql: |
     clicks,
     impressions,
     sum_position / NULLIF(impressions, 0) + 1 AS position
-  FROM read_csv('data/fixtures/raw_gsc_search_console.csv', header=true, auto_detect=true)
+  FROM searchconsole_eximagent.searchdata_url_impression
+  UNION ALL
+  SELECT
+    data_date AS date,
+    REPLACE(site_url, 'sc-domain:', '') AS domain,
+    query,
+    url AS page_url,
+    country,
+    clicks,
+    impressions,
+    sum_position / NULLIF(impressions, 0) + 1 AS position
+  FROM searchconsole_eximgpt.searchdata_url_impression
+
+dev:
+  connector: duckdb
+  sql: |
+    SELECT
+      data_date::DATE AS date,
+      REPLACE(site_url, 'sc-domain:', '') AS domain,
+      query,
+      url AS page_url,
+      country,
+      clicks,
+      impressions,
+      sum_position / NULLIF(impressions, 0) + 1 AS position
+    FROM read_csv('data/fixtures/raw_gsc_search_console.csv', header=true, auto_detect=true)

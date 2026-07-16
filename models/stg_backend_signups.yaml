@@ -12,6 +12,7 @@ sql: |
   SELECT
     signup_id,
     signup_date::DATE AS date,
+    domain,
     first_touch_url,
     mrr_cents
   FROM read_csv('data/fixtures/raw_backend_signups.csv', header=true, auto_detect=true)

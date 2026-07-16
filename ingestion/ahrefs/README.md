@@ -33,17 +33,19 @@ The script handles the parts that are the same for any Ahrefs endpoint: config f
 Bearer auth, rate-limit backoff (Ahrefs' documented limit is 60 req/min, HTTP 429 on
 overage), Parquet writing, and date-partitioned GCS upload.
 
-**Confirmed** against Ahrefs' live API reference (2026-07-14): base URL
-(`https://api.ahrefs.com/v3`), the endpoint (`/site-audit/page-explorer`), that it's
-scoped by `project_id` (not domain), and that pagination is offset/limit-based —
-see https://docs.ahrefs.com/en/api/reference/site-audit/get-page-explorer.
+**Confirmed** against Ahrefs' live API reference and a real response (2026-07-16): base
+URL (`https://api.ahrefs.com/v3`), the endpoint (`/site-audit/page-explorer`), that it's
+scoped by `project_id` (not domain), that pagination is offset/limit-based, and that the
+response envelope's top-level key is `pages` — see
+https://docs.ahrefs.com/en/api/reference/site-audit/get-page-explorer.
 
-**Still a TODO**: the exact response shape wasn't fully confirmed from the docs excerpt
-available while building this — specifically the top-level key wrapping the row list,
-and where `issue_count` actually comes from (page-explorer's issue data looked to be
-per-category arrays like `hreflang_issues`, not one count — may need a separate call to
-`/site-audit/issues` per page). See the TODOs directly in `fetch_site_audit.py` and
-run it against a real project once credentials exist, before trusting its output.
+**Known gap, not a TODO**: `issue_count` is set to `NULL` by the script — a real page
+row has no per-page issue-count field at all (confirmed against a live response, not
+just docs). Ahrefs' only issue data is `/site-audit/issues`, which returns one row per
+issue *category* project-wide (with a `crawled` affected-URL count), not a per-page
+breakdown. A real per-page count would need a separate page-explorer call per
+`issue_id` (via its `issue_id` filter param) to build the correlation — not implemented
+here; open a new ticket if per-page issue counts become a real requirement.
 
 This first script covers **Site Audit** only (what `models/stg_ahrefs_audit.yaml`
 consumes). Organic Keywords (for Issue 02's `fct_keyword`), Backlinks, Rank Tracker, and

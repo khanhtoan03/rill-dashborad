@@ -1,25 +1,52 @@
 # Normalizes Ahrefs Site Audit crawl history down to the latest crawl state per page
 # (fct_page joins this in as a point-in-time snapshot, not a time series).
-# TODO: once ingestion/ahrefs/fetch_site_audit.py is producing real Parquet in GCS,
-# add a `prod:` branch reading
-# gs://{ahrefs_gcs_path}/site_audit/domain=*/year=*/month=*/day=*/*.parquet via the
-# `gcs` connector instead of the local fixture (see ingestion/ahrefs/README.md).
-# This project tracks two domains (eximagent.ai, eximgpt.com) — the eventual SELECT
-# and the QUALIFY dedup below both need `domain` added (PARTITION BY domain, page_url),
-# since page_url alone can collide across the two sites (e.g. both may have "/pricing").
-# The current fixture predates the two-domain decision and has no domain column yet.
-# Local fixture is out of scope for this PRD (see PRD "Out of Scope").
+#
+# This project tracks two domains (eximagent.ai, eximgpt.com, ADR-0003) -- both the
+# SELECT and the QUALIFY dedup key on (domain, page_url), since page_url alone can
+# collide across the two sites (e.g. both may have "/pricing").
+#
+# Live branch (default/prod) reads domain-partitioned Parquet written by
+# ingestion/ahrefs/fetch_site_audit.py (see that script and ingestion/ahrefs/README.md).
+# That script's rows have no crawl-date field of their own (only the GCS path encodes
+# it, as year=/month=/day=), so `filename=true` + `ORDER BY filename DESC` picks the
+# latest crawl per page from the path rather than needing hive_partitioning=true (which
+# would collide with the `domain` column the script also writes into the row data
+# itself). As of 2026-07-16 this branch is wired but unexercised against real data --
+# the ingestion script is blocked on a GCS IAM gap (see ingestion/ahrefs/README.md and
+# Issue 05): `rill-reader` only has Storage Object Viewer, not Creator, on the landing
+# bucket, so no real Parquet has landed yet.
+#
+# `dev:` keeps the local CSV fixture (out of scope for this PRD, see PRD
+# "Out of Scope") so local development and this model's downstream tests keep working
+# without live GCS access.
 type: model
 materialize: true
 
 connector: duckdb
 sql: |
   SELECT
+    domain,
     page_url,
     crawl_status,
     crawl_depth,
     incoming_internal_links,
     is_indexed,
     issue_count
-  FROM read_csv('data/fixtures/raw_ahrefs_audit_crawls.csv', header=true, auto_detect=true)
-  QUALIFY ROW_NUMBER() OVER (PARTITION BY page_url ORDER BY crawl_date DESC) = 1
+  FROM read_parquet(
+    '{{ .env.ahrefs_gcs_path }}/site_audit/domain=*/year=*/month=*/day=*/*.parquet',
+    filename=true
+  )
+  QUALIFY ROW_NUMBER() OVER (PARTITION BY domain, page_url ORDER BY filename DESC) = 1
+
+dev:
+  sql: |
+    SELECT
+      domain,
+      page_url,
+      crawl_status,
+      crawl_depth,
+      incoming_internal_links,
+      is_indexed,
+      issue_count
+    FROM read_csv('data/fixtures/raw_ahrefs_audit_crawls.csv', header=true, auto_detect=true)
+    QUALIFY ROW_NUMBER() OVER (PARTITION BY domain, page_url ORDER BY crawl_date DESC) = 1

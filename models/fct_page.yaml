@@ -2,15 +2,12 @@
 # Adapted from BigQuery SQL to DuckDB dialect (SAFE_DIVIDE -> NULLIF division,
 # APPROX_QUANTILES(...)[OFFSET(75)] -> approx_quantile(..., 0.75)); logic unchanged.
 #
-# `domain` is exposed from the gsc CTE only (ADR-0003: this project tracks eximagent.ai
-# and eximgpt.com). ga4/backend fixtures predate the two-domain decision and have no
-# domain column yet, so the FULL JOINs below still key on (date, page_url) alone --
-# page_url collisions across the two domains (e.g. both having "/pricing") aren't yet
-# guarded against on the ga4/backend side. TODO: add `domain` to stg_ga4_landing and
-# stg_backend_signups (fixture + model) and fold it into the join keys once those
-# sources are revisited, same fix already applied to the GSC side. This now also affects
-# `fct_keyword`'s `keyword_value` (Issue 03), which reads signups/sessions from here --
-# see `fct_keyword.yaml`'s header comment.
+# `domain` (ADR-0003: this project tracks eximagent.ai and eximgpt.com) is now carried
+# by all four sources -- gsc, ga4, backend, and audit each have their own `domain`
+# column (stg_ga4_landing/stg_backend_signups/stg_ahrefs_audit gained theirs in Issue 05;
+# gsc always had it) -- so the FULL JOINs and the audit join below all key on
+# (date, domain, page_url) / (domain, page_url), guarding against a page_url collision
+# across the two domains (e.g. both having "/pricing") on every source, not just gsc.
 type: model
 materialize: true
 
@@ -28,41 +25,43 @@ sql: |
   ),
   ga4 AS (
     SELECT
-      date, landing_page AS page_url,
+      date, domain, landing_page AS page_url,
       SUM(sessions) AS sessions,
       SUM(engaged_sessions) AS engaged_sessions,
       approx_quantile(lcp_ms, 0.75) AS lcp_p75,
       device_category AS device
     FROM {{ ref "stg_ga4_landing" }}
-    GROUP BY 1, 2, 6
+    GROUP BY 1, 2, 3, 7
   ),
   backend AS (
     SELECT
-      date, first_touch_url AS page_url,
+      date, domain, first_touch_url AS page_url,
       COUNT(*) AS signups,
       SUM(mrr_cents) / 100 AS mrr
     FROM {{ ref "stg_backend_signups" }}
-    GROUP BY 1, 2
+    GROUP BY 1, 2, 3
   ),
   audit AS (  -- latest crawl state per page
     SELECT
-      page_url, crawl_status, crawl_depth, incoming_internal_links,
+      domain, page_url, crawl_status, crawl_depth, incoming_internal_links,
       is_indexed, issue_count
     FROM {{ ref "stg_ahrefs_audit" }}
   )
   SELECT
     COALESCE(gsc.date, ga4.date, backend.date) AS date,
     COALESCE(gsc.page_url, ga4.page_url, backend.page_url) AS page_url,
-    gsc.domain,
+    COALESCE(gsc.domain, ga4.domain, backend.domain) AS domain,
     gsc.country, gsc.clicks, gsc.impressions, gsc.ctr, gsc.avg_position,
     ga4.sessions, ga4.engaged_sessions, ga4.lcp_p75, ga4.device,
     backend.signups, backend.mrr,
     audit.crawl_status, audit.crawl_depth, audit.incoming_internal_links,
     audit.is_indexed, audit.issue_count
   FROM gsc
-  FULL JOIN ga4 USING (date, page_url)
-  FULL JOIN backend USING (date, page_url)
-  LEFT JOIN audit USING (page_url)
+  FULL JOIN ga4 USING (date, domain, page_url)
+  FULL JOIN backend USING (date, domain, page_url)
+  LEFT JOIN audit
+    ON audit.domain = COALESCE(gsc.domain, ga4.domain, backend.domain)
+    AND audit.page_url = COALESCE(gsc.page_url, ga4.page_url, backend.page_url)
 
 tests:
   - name: no_null_grain_keys

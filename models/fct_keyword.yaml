@@ -56,27 +56,21 @@
 #
 # `keyword_value` (Issue 03) = the keyword's own GSC clicks (real per-day data, not
 # forward-filled) x its ranking page's conversion rate (signups/sessions, from `fct_page`,
-# aggregated to page grain and joined by page_url per the issue's acceptance criteria).
-# Two caveats inherited from `fct_page`, not introduced here:
+# aggregated to page grain and joined by domain + page_url per the issue's acceptance
+# criteria). Two caveats inherited from `fct_page`, not introduced here:
 #   1. `fct_page`'s `page_url` is the full Ahrefs/GSC URL on rows where GSC has data for
 #      that page, but a bare path (e.g. "/pricing") on rows sourced only from GA4/backend
 #      (see `fct_page`'s own header comment) -- `page_conversion` below strips the scheme+
 #      host from `fct_keyword.page_url` to match that bare-path convention when joining.
 #   2. `fct_page` joins GA4 (date x page_url x device grain) to backend signups (date x
-#      page_url grain, no device) via `USING (date, page_url)`, which repeats each day's
-#      signup count once per device row that day. Collapsing to (date, page_url) first
-#      before summing (MAX for signups, SUM for sessions) avoids inflating the conversion
-#      rate by the device count.
-#   3. ADR-0003 requires domain-scoping so paths like "/pricing" don't collide across
-#      eximagent.ai and eximgpt.com -- but `fct_page`'s GA4/backend-sourced rows carry no
-#      `domain` at all (its own TODO: those fixtures predate the two-domain decision), so
-#      there is no domain signal on the exact rows `page_conversion` needs (verified: every
-#      fct_page row with non-null signups/sessions has domain = NULL). Joining on
-#      `(domain, page_url)` here would be a no-op, not a fix. Concretely, this means
-#      eximgpt.com's keywords ranking on "/pricing" (e.g. "eximgpt pricing", "ai chatbot
-#      cost") currently get a conversion rate blended with eximagent.ai's "/pricing"
-#      traffic. Not fixable in this file without `fct_page`'s GA4/backend sources gaining
-#      real domain data first (out of scope here, tracked on `fct_page`'s own TODO).
+#      page_url grain, no device) via `USING (date, domain, page_url)`, which repeats each
+#      day's signup count once per device row that day. Collapsing to (date, domain,
+#      page_url) first before summing (MAX for signups, SUM for sessions) avoids inflating
+#      the conversion rate by the device count.
+# ADR-0003 requires domain-scoping so paths like "/pricing" don't collide across
+# eximagent.ai and eximgpt.com -- `fct_page`'s GA4/backend/audit sources gained real
+# `domain` data in Issue 05, so `page_conversion` now joins on (domain, page_url) instead
+# of blending eximgpt.com's "/pricing" traffic with eximagent.ai's.
 type: model
 materialize: true
 
@@ -137,14 +131,15 @@ sql: |
   ),
   page_conversion AS (
     SELECT
+      domain,
       page_url,
       SUM(signups) / NULLIF(SUM(sessions), 0) AS conversion_rate
     FROM (
-      SELECT date, page_url, MAX(signups) AS signups, SUM(sessions) AS sessions
+      SELECT date, domain, page_url, MAX(signups) AS signups, SUM(sessions) AS sessions
       FROM {{ ref "fct_page" }}
-      GROUP BY 1, 2
+      GROUP BY 1, 2, 3
     )
-    GROUP BY 1
+    GROUP BY 1, 2
   ),
   positioned AS (
     SELECT
@@ -184,7 +179,8 @@ sql: |
     COALESCE(cn.is_cannibalized, false) AS is_cannibalized
   FROM positioned p
   LEFT JOIN page_conversion pc
-    ON pc.page_url = regexp_replace(p.page_url, '^https?://[^/]+', '')
+    ON pc.domain = p.domain
+    AND pc.page_url = regexp_replace(p.page_url, '^https?://[^/]+', '')
   LEFT JOIN cannibalization cn
     ON cn.domain = p.domain AND cn.keyword = p.keyword AND cn.country = p.country AND cn.date = p.date
 
@@ -259,13 +255,13 @@ tests:
           ON g.domain = fk.domain AND g.query = fk.keyword AND g.page_url = fk.page_url
           AND g.country = fk.country AND g.date = fk.date
         JOIN (
-          SELECT page_url, SUM(signups) / NULLIF(SUM(sessions), 0) AS conversion_rate
+          SELECT domain, page_url, SUM(signups) / NULLIF(SUM(sessions), 0) AS conversion_rate
           FROM (
-            SELECT date, page_url, MAX(signups) AS signups, SUM(sessions) AS sessions
-            FROM fct_page GROUP BY 1, 2
+            SELECT date, domain, page_url, MAX(signups) AS signups, SUM(sessions) AS sessions
+            FROM fct_page GROUP BY 1, 2, 3
           )
-          GROUP BY 1
-        ) pc ON pc.page_url = regexp_replace(fk.page_url, '^https?://[^/]+', '')
+          GROUP BY 1, 2
+        ) pc ON pc.domain = fk.domain AND pc.page_url = regexp_replace(fk.page_url, '^https?://[^/]+', '')
         WHERE fk.keyword = 'pricing' AND fk.domain = 'eximagent.ai' AND fk.country = 'USA'
           AND fk.date = DATE '2026-06-25'
           AND ABS(fk.keyword_value - g.clicks * pc.conversion_rate) < 0.0001

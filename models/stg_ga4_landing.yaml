@@ -2,8 +2,10 @@
 # kept at session grain rather than pre-aggregated so fct_page can compute SUM(sessions)
 # and an LCP p75 percentile across sessions.
 # TODO: swap `read_csv(...)` for the live `bigquery` connector once the GA4 BigQuery
-# export is confirmed live (dev/rill-dashboard-handoff-v2.md §11); local fixture is out
-# of scope for this PRD (see PRD "Out of Scope").
+# export is confirmed live (dev/rill-dashboard-handoff-v2.md §11) -- checked 2026-07-16,
+# the `rill-dashboard` BigQuery project has no `analytics_*` dataset yet, so the GA4
+# export link genuinely isn't set up on Google's side (not a repo/credentials gap);
+# local fixture is out of scope for this PRD (see PRD "Out of Scope").
 type: model
 materialize: true
 
@@ -11,6 +13,7 @@ connector: duckdb
 sql: |
   SELECT
     date::DATE AS date,
+    domain,
     landing_page,
     device_category,
     session_id,
