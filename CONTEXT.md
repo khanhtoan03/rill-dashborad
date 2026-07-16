@@ -23,3 +23,19 @@ The actual date a metric's underlying data reflects — which, because of source
 
 **Cannibalization**:
 A single query/keyword being served by more than one distinct ranking URL from the same site across the dashboard's comparison window (e.g. the same 28-day window used for all deltas) — not merely appearing under multiple URLs within a single day (which is normal cross-country/cross-device variation, not a problem).
+
+**Page section**:
+A page's site subfolder (e.g. `/blog/`, `/pricing/`), used as a filter/group-by dimension. Named `page_section` in models/dimensions specifically to avoid collision with "Section" as this dashboard's own term for its five tabs (Site Audit, SEO Health, Backlink, Keyword, AI Search Visibility) — the original handoff doc (`dev/rill-dashboard-handoff-v2.md` §6) calls both concepts "section," which is unusable as a real column/dimension name once code needs to refer to either one unambiguously.
+_Avoid_: bare "section" in code/dimension names — reserve capitalized "Section" (Section 1, Section 2, ...) for the dashboard tabs in prose only.
+
+**Crawl status** (`crawl_status` on `fct_page`):
+A page's status bucket for the Site Audit "Pages by status" split: `blocked` (robots/noindex-excluded — checked first, regardless of HTTP code) → else `2xx`/`3xx`/`4xx`/`5xx` from `http_code // 100`. `blocked` takes priority over its own HTTP bucket, since a robots/noindex-blocked page returns a normal HTTP code (usually `200`) but isn't going to rank regardless — the more actionable fact is that it's blocked, not that it responded successfully. Week 1's `crawl_status` (pure `http_code // 100`, no `blocked` category) predates this decision and needs updating when Week 2 (Site Audit) is built, not treated as already correct.
+
+**Crawlable pages / Non-crawlable pages / Crawlable ratio**:
+The Site Audit stand-ins for the originally-specified "Indexed pages" / "Non-indexed pages" / "Index ratio" metrics — all three relabeled together, not just the first, since they're mathematically tied (a count, its complement, and their ratio; relabeling only one would leave the other two still implying real Google index status). Sourced from **Ahrefs'** crawl on `fct_page`'s `is_indexed` field (`compliant AND NOT page_is_noindex`), confirmed with the project lead 2026-07-16 (`dev/questions-for-lead.md` #5):
+- **Crawlable pages** = `COUNT(page) WHERE is_indexed`
+- **Non-crawlable pages** = `COUNT(page) WHERE NOT is_indexed`
+- **Crawlable ratio** = crawlable ÷ (crawlable + non-crawlable)
+
+This is *not* Google's actual index status — GSC's bulk export has no indexation field at all (confirmed against Google's own docs, not guessed; real indexation data only exists via the rate-limited URL Inspection API or the manual-only Index Coverage UI report, neither fits this project's auto-synced/bulk-pull pattern). These measure whether a page *looks* indexable to Ahrefs' crawler, not whether Google actually indexed it.
+_Avoid_: "Indexed pages" / "Non-indexed pages" / "Index ratio" as labels anywhere these are displayed — those names claim a fact (Google indexed this) the underlying data doesn't support.
