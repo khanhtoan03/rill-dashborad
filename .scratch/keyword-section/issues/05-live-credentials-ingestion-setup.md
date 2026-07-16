@@ -57,11 +57,23 @@ landing-zone bucket for Ahrefs data, and an external Ahrefs API-on-cron ingestio
       `fct_keyword`'s `page_conversion` join is domain-scoped too. Verified via
       `rill validate --reset` (dev, fixtures) with zero errors -- all existing tests,
       including the ones re-derived to match the new join, still pass.
-- [x] GA4 → BigQuery link checked 2026-07-16: **still not live** for either domain -- the
-      `rill-dashboard` BigQuery project has no `analytics_*` dataset at all (confirmed via
-      `region-asia-southeast1.INFORMATION_SCHEMA.SCHEMATA`, which only lists
-      `searchconsole_eximagent` / `searchconsole_eximgpt`). This is a GA4 Admin UI step
-      outside the repo, not a credentials or code gap -- still blocked on that setup step.
+- [x] GA4 → BigQuery link: checked 2026-07-16, initially **not live** for either domain --
+      the `rill-dashboard` BigQuery project had no `analytics_*` dataset at all (confirmed
+      via `region-asia-southeast1.INFORMATION_SCHEMA.SCHEMATA`, which only listed
+      `searchconsole_eximagent` / `searchconsole_eximgpt`). This was a GA4 Admin UI step
+      outside the repo, not a credentials or code gap. **Since resolved in the same
+      session**: both properties' GA4 org structure was non-obvious (property names don't
+      match domain names, and there are trashed/duplicate "BrickAI"/"EXIMGPT" accounts in
+      the same org to avoid) -- eximagent.ai = property "EximAgent" (452144849, account
+      Brick Holdings/322630270), eximgpt.com = property "EXIMGPT" (513682168, account
+      BrickAI/375599096); both now recorded in `.env.example`. BigQuery links created for
+      both (daily export, no streaming/user-data, region asia-southeast1) -- expect
+      `analytics_452144849` / `analytics_513682168` datasets to appear once the first
+      export completes (Google's own latency, same ~1-2 day pattern as GSC's ~2-3 days).
+      Re-check non-empty before wiring `stg_ga4_landing.yaml`'s live branch, same
+      "verify against real schema" discipline as everything else in this project (CLAUDE.md)
+      -- don't assume the fixture-derived columns are correct without checking the real
+      export schema first.
 - [x] Ahrefs crawl completion checked 2026-07-16 via a live call to
       `GET /v3/site-audit/projects` (Project Health Scores endpoint, confirmed against
       https://docs.ahrefs.com/en/api/reference/site-audit/get-projects): **both projects
@@ -135,19 +147,22 @@ landing-zone bucket for Ahrefs data, and an external Ahrefs API-on-cron ingestio
 
 ## Blocked by
 
-Two new GCP IAM gaps found and confirmed live this session (2026-07-16), both requiring a
-human with GCP IAM admin access -- not decisions, not further scaffolding:
+One remaining GCP IAM gap, confirmed live this session (2026-07-16), requiring a human
+with GCP IAM admin access -- not a decision, not further scaffolding:
 
 1. **GCS write access**: `rill-reader@rill-dashboard.iam.gserviceaccount.com` needs
    `Storage Object Creator` (or equivalent) on `exim-rill-dashboard-ahrefs-data`, not just
    `Storage Object Viewer`. Blocks `fetch_site_audit.py` from landing real Parquet, which
    in turn blocks `stg_ahrefs_audit`'s live branch, `fct_page`, and `fct_keyword` from
    validating against 100% real data.
-2. ~~BigQuery Storage Read API~~ -- resolved in-session via `allow_standard_api: true` on
-   the `bigquery` connector, no IAM change needed.
 
-Also still blocked on non-repo setup steps (unchanged from before, re-confirmed this
-session): GA4 → BigQuery export link (GA4 Admin UI, not yet done for either domain).
+Two other gaps found this session are now resolved:
+- ~~BigQuery Storage Read API~~ -- fixed via `allow_standard_api: true` on the `bigquery`
+  connector, no IAM change needed.
+- ~~GA4 → BigQuery export link~~ -- both properties linked 2026-07-16 (see acceptance
+  criteria above and `.env.example` for the property IDs); waiting on Google's own export
+  latency (~1-2 days) before `analytics_452144849`/`analytics_513682168` have rows to
+  re-check and wire `stg_ga4_landing.yaml`'s live branch against.
 
 ## Comments
 
@@ -165,11 +180,3 @@ are fully closed. See the acceptance-criteria checkboxes above for the detailed 
 each one records what was verified, what was fixed, and exactly where the remaining
 blockers sit, so the next session (or whoever has GCP IAM access) can pick this up without
 re-deriving any of it.
-
-## Comments
-
-Domain scope (`eximagent.ai` + `eximgpt.com`) and the Ahrefs/GSC reconciliation approach
-(GSC canonical for position-based metrics, Ahrefs supplements) were confirmed with the
-project lead during this session — see `dev/questions-for-lead.md` for the original
-open questions. The `branded`/`non-branded` brand-term question was routed to Marketing
-per the lead's direction and is still open, but doesn't block this ticket.
