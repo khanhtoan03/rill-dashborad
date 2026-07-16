@@ -29,6 +29,24 @@ method Ahrefs doesn't itself expose (e.g. splitting the domain total across keyw
 weight) — that would be guessing at a shape the API doesn't provide, which is exactly what
 CLAUDE.md's "verify real schema" rule says not to do.
 
+## `intent` / `branded` fields (Organic Keywords endpoint)
+
+Checked live (2026-07-15) — not just the docs excerpt, but a real API call to
+`site-explorer/organic-keywords` (see `dev/samples/ahrefs_samples.json` for a raw response,
+and Comments below for how the field list itself was confirmed).
+
+- No field literally named `intent` exists. An invalid-`select` 400 error response enumerated
+  every valid column on this endpoint, which is how the real field names below were confirmed
+  rather than guessed.
+- **`is_branded`** (boolean): Ahrefs' own branded/non-branded classification, computed by
+  Ahrefs itself. **Available, not gated.**
+- **Intent is exposed as four separate booleans**, not one field:
+  `is_navigational`, `is_transactional`, `is_commercial`, `is_informational`. **Available, not
+  gated.** A single "intent" value (if the dashboard ever wants one) would need to be derived
+  from these four — e.g. picking whichever is true, with a defined tie-break for keywords
+  where more than one is true simultaneously (seen in the sample data: several rows have both
+  `is_commercial` and `is_informational` true).
+
 ## Conclusion
 
 - `est_traffic`: build it — real field, maps to `sum_traffic` on the Organic Keywords endpoint.
@@ -38,3 +56,11 @@ CLAUDE.md's "verify real schema" rule says not to do.
   Issue 03's agreed convention. Revisit if/when Ahrefs exposes a keyword-grain traffic-value
   field, or if the team decides an explicit allocation methodology for `org_cost` is acceptable
   (that would need a lead decision, not an implementation-time guess).
+- `branded`/`non-branded` filter: **build it against `is_branded`** whenever it's picked up —
+  real field, no need for the engineering-supplied brand-term regex placeholder in
+  `dev/questions-for-lead.md` #2. Not built yet (still out of scope per the PRD); this just
+  removes the "does the API support it" blocker for whoever picks it up next.
+- `intent` filter: **build it against the four intent booleans**, not a single field — real
+  data, no allocation/guessing problem like `traffic_value`. Needs a decision on how to
+  collapse four booleans into one filterable value (tie-break rule for multi-true rows) before
+  implementation — a small design question, not an API-availability one.

@@ -36,6 +36,22 @@ Open decisions surfaced while grilling the Keyword-section implementation (dev/r
    should treat these terms as provisional and flag the swap-in as a follow-up, not
    silently ship them as final.
 
+   **UPDATE — `intent` API-availability half of this question is now resolved.** A live
+   test call to Ahrefs' Organic Keywords endpoint (`site-explorer/organic-keywords`,
+   2026-07-15) confirms the API has **no literal `intent` field**, but does expose
+   `is_branded` (a native branded/non-branded boolean, computed by Ahrefs itself) plus
+   four intent booleans: `is_navigational`, `is_transactional`, `is_commercial`,
+   `is_informational` (see `dev/samples/ahrefs_samples.json` for a raw example response,
+   and the 400 error listing every valid `select` column, captured the same session).
+   This means once `fct_keyword` is extended to pull these fields, the
+   `branded`/`non-branded` split may not need the engineering-supplied brand-term regex
+   above at all — Ahrefs' own `is_branded` classification could be used directly instead,
+   and `intent` as a single filter would map onto the four booleans (e.g. a `CASE`
+   picking whichever is true) rather than one Ahrefs-native field. Not implemented yet —
+   `is_branded`/intent columns aren't in `stg_ahrefs_keywords.yaml` or `fct_keyword.sql`
+   today — but this removes the "does the API even support this" uncertainty for whoever
+   picks up the `branded`/`intent` filters next.
+
 3. **RESOLVED — engineering decision, not escalated to the lead.**
    Issue 04 (Cannibalization detection, `fct_keyword.sql`'s `is_cannibalized` field)
    implements two decisions that go beyond ADR-0002's literal text. Both were checked

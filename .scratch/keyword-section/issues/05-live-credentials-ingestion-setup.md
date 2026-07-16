@@ -72,6 +72,15 @@ landing-zone bucket for Ahrefs data, and an external Ahrefs API-on-cron ingestio
       the partition key (page_url alone can collide across the two tracked domains)
 - [ ] `fct_page` (and later `fct_keyword`) validated against real data end-to-end, not
       just the local fixtures
+- [ ] Consolidate the duplicate "Keyword" Explore: merge `dashboards/keyword_explore.yaml`'s
+      config into an inline `explore:` block inside `metrics/keyword.yaml` (Rill's
+      documented pattern for customizing a metrics view's auto-generated Explore — see
+      rill-metrics-view skill, "Auto-generated explore"), then delete
+      `dashboards/keyword_explore.yaml`. Today there are two separate Explore resources
+      (`keyword`, auto-generated from the metrics view, and `keyword_explore`, hand-built)
+      that both display as "Keyword" in the UI's Explore switcher, indistinguishable to
+      end users. Not a live-data/credentials item like the rest of this issue, but tracked
+      here per the project lead's direction rather than opening a new ticket for it.
 
 ## Blocked by
 
